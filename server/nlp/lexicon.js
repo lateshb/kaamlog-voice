@@ -28,14 +28,14 @@ const ACTIVITIES = [
   ['plumbing','Plumbing','plumbing',['plumbing','plumbing work','pipeline','pipe fitting','bathroom fitting','nal fitting','plumber']], ['waterproofing','Waterproofing','finishing',['waterproofing']],
   ['tiling','Tiling','finishing',['tiling','tile work','tiles work','tile fitting','tiles fitting','tile lagana','tiles lagana','flooring','tiles','farsh']], ['pop','POP / false ceiling','finishing',['pop','false ceiling','ceiling work']],
   ['painting','Painting','finishing',['painting','painting work','paint work','wall painting','putty','putty work','whitewash','white wash','paint','rang']], ['doors','Doors and windows','finishing',['door','door fitting','window','window fitting','chaukhat','plywood']],
-  ['labour','Labour','labour',['labour','labour work','mazdoor','mistri','worker','workers','helper']]
+  ['labour','Labour','labour',['labour','labour work','mazdoor','mistri','worker','workers','helper']],\n  ['lift_repair','Lift / elevator repair','maintenance',['lift repair','lift maintenance','lift not working','elevator repair','elevator maintenance','elevator','lift']],\n  ['electrician_visit','Electrician visit','electrical',['electrician visit','electrician is coming','electrician will come','electrician coming','electrician','electrician aayega','bijli wala']]
 ].map(([key,label,trade,synonyms]) => ({key,label,trade,synonyms}));
 
 const STATUS = {
   completed:['complete','completed','done','finished','ho gaya','ho gaye','ho chuka','khatam','pura','poora','laga diya','dal diya','kar diya','पूरा'],
   in_progress:['chal raha','chalu','shuru','started','ongoing','kar rahe','ho raha','half','50%','आधा'],
-  pending:['pending','baaki','abhi nahi','not yet','karna hai','bacha hai','inspection'],
-  blocked:['ruka','ruk gaya','delay','late','nahi aaya','nahi aaye','nahi hue','not arrived','short','kam pad','khatam ho gaya','wait','intezaar','problem','issue','dikkat','leak','crack','payment nahi','mistri nahi','baarish']
+  pending:['pending','baaki','abhi nahi','not yet','karna hai','bacha hai','inspection','will come','coming tomorrow','will visit','aayega','aayenge','aayegi'],
+  blocked:['ruka','ruk gaya','delay','late','nahi aaya','nahi aaye','nahi hue','not arrived','not working','is not working','not functioning','not operational','stopped working','kharab','band pada','short','kam pad','khatam ho gaya','wait','intezaar','problem','issue','dikkat','leak','crack','payment nahi','mistri nahi','baarish']
 };
 
 const BLOCKERS = [
