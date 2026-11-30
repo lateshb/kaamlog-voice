@@ -9,7 +9,7 @@ test('matches received pipes and completed plumbing to the same open issue',()=>
 });
 test('does not match tile delivery in kitchen to bathroom pipe issue',()=>{
  const draft={items:[{activity:'Tiling',trade:'finishing',area_text:'Kitchen',status:'completed'}],materials:[{material_key:'tiles',material_label:'Tiles',direction:'received'}]};
- assert.equal(findMatches([issue],draft,'Kitchen tiles arrived'),0);
+ assert.equal(findMatches([issue],draft,'Kitchen tiles arrived').length,0);
 });
 test('does not suggest resolved issues or dismissed matches',()=>{
  const resolved={...issue,status:'Resolved'};
