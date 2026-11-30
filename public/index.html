@@ -1,1 +1,53 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>KaamLog — Site memory, by voice</title><link rel="stylesheet" href="/style.css"></head><body><main><header><div><p class="eyebrow">KAAMLOG · VOICE-FIRST SITE MEMORY</p><h1>Sharma Residence</h1><p class="muted">Indore, Madhya Pradesh · <span id="today"></span></p></div><select id="language" aria-label="Speech language"><option value="hi-IN">हिंदी / Hinglish</option><option value="en-IN">English (India)</option></select></header><section class="progress"><div><span>Project progress</span><strong id="progress">62%</strong></div><div class="bar"><i id="progressBar"></i></div></section><section class="voice-card"><p class="eyebrow">TODAY'S SITE UPDATE</p><h2>What happened on site?</h2><p>Speak naturally in Hindi, Hinglish or English. Review before anything is saved.</p><button id="mic" class="mic" aria-label="Start voice update">🎙</button><p id="voiceState" class="muted">Tap to record an update</p><button id="typeToggle" class="text-link">Or type an update</button><textarea id="transcript" hidden placeholder="Example: Aaj first floor pe slab casting complete hua. 20 cement bags use hue. Bathroom 2 ka plumbing pending hai because pipes abhi deliver nahi hue."></textarea><div class="actions"><button id="analyse" class="primary" disabled>Review update</button></div></section><section id="review" hidden class="review"><div class="section-head"><div><p class="eyebrow">REVIEW BEFORE SAVING</p><h2>Is this correct?</h2></div><button id="cancelReview" class="text-link">Start over</button></div><label>Original words<textarea id="reviewTranscript"></textarea></label><div class="field-grid"><label>Work activity<input id="work"></label><label>Area / floor<input id="area"></label><label>Status<select id="status"><option>Completed</option><option>In progress</option><option>Pending</option></select></label><label>Material use<input id="materials" placeholder="20 cement bags"></label></div><div id="issueBox" class="issue-box" hidden><strong>Possible follow-up</strong><label>Issue / blocker<input id="issueDescription"></label><label>Responsible person (optional)<input id="issueOwner" placeholder="e.g. Ramesh"></label><label>Follow-up date (optional)<input id="issueDate" type="date"></label></div><button id="save" class="primary wide">Confirm and save</button></section><section class="ask"><p class="eyebrow">ASK KAAMLOG</p><div><input id="question" placeholder="Mere ghar mein kya pending hai?"><button id="askButton">Ask</button></div><p id="answer" hidden></p><small id="sources"></small></section><section class="stats" id="stats"></section><section><div class="section-head"><div><p class="eyebrow">FOLLOW-UPS</p><h2>Open issues</h2></div></div><div id="issues" class="stack"></div></section><section><p class="eyebrow">SITE HISTORY</p><h2>Recent updates</h2><div id="updates" class="stack"></div></section></main><div id="toast" role="status"></div><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>KaamLog - Site memory, by voice</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="eyebrow">KAAMLOG · VOICE-FIRST SITE MEMORY</p>
+      <h1 id="projectName">Your project</h1>
+      <p id="projectLocation" class="muted"></p>
+    </div>
+    <div class="top-controls">
+      <select id="projectSelect" aria-label="Choose project"></select>
+      <select id="language" aria-label="Speech language"><option value="hi-IN">हिंदी / Hinglish</option><option value="en-IN">English (India)</option></select>
+    </div>
+  </header>
+  <section class="sync-bar"><span id="syncDot"></span><span id="syncState">Saved locally and synced</span><button id="syncNow" hidden>Sync now</button></section>
+  <section class="progress"><div><span>Project progress</span><strong id="progress">0%</strong></div><div class="bar"><i id="progressBar"></i></div></section>
+
+  <section class="voice-card">
+    <p class="eyebrow">TODAY'S SITE UPDATE</p><h2>What happened on site?</h2>
+    <p>Speak naturally in Hindi, Hinglish or English. Review before anything is saved.</p>
+    <div class="recording-controls"><button id="mic" class="mic" aria-label="Start voice update">🎙</button><div><button id="stop" class="secondary" hidden>Stop</button><button id="replay" class="secondary" hidden>Replay</button><button id="retry" class="text-link" hidden>Retry</button></div></div>
+    <p id="voiceState" class="muted">Tap to record an update</p>
+    <button id="typeToggle" class="text-link">Or type an update</button>
+    <textarea id="transcript" hidden placeholder="Aaj first floor pe slab casting complete hua. 20 cement bags use hue. Bathroom 2 ka plumbing pending hai because pipes abhi deliver nahi hue."></textarea>
+    <div class="attachment-row"><label class="file-label">Add site photos<input id="photos" type="file" accept="image/*" multiple></label><span id="photoState" class="muted">Up to 3 photos</span></div><div id="photoPreview" class="photo-preview"></div>
+    <div class="actions"><button id="analyse" class="primary" disabled>Review update</button></div>
+  </section>
+
+  <section id="review" hidden class="review">
+    <div class="section-head"><div><p class="eyebrow">REVIEW BEFORE SAVING</p><h2>Is this correct?</h2></div><button id="cancelReview" class="text-link">Start over</button></div>
+    <label>Original words<textarea id="reviewTranscript"></textarea></label>
+    <p id="uncertain" class="uncertain" hidden></p>
+    <div class="field-grid"><label>Work activity<input id="work"></label><label>Area / floor<select id="area"></select></label><label>Status<select id="status"><option>Completed</option><option>In progress</option><option>Pending</option></select></label><label>Material use<input id="materials" placeholder="20 cement bags"></label></div>
+    <div id="issueBox" class="issue-box" hidden><strong>Possible follow-up</strong><label>Issue / blocker<input id="issueDescription"></label><div class="field-grid"><label>Responsible person (optional)<input id="issueOwner" placeholder="e.g. Ramesh"></label><label>Priority<select id="issuePriority"><option>Low</option><option selected>Medium</option><option>High</option></select></label><label>Follow-up date (optional)<input id="issueDate" type="date"></label></div></div>
+    <div id="matchBox" class="match-box" hidden><strong>This update may close an existing issue</strong><p id="matchText"></p><label><input id="resolveMatch" type="checkbox"> Mark the selected issue resolved after I confirm</label><label id="resolutionWrap" hidden>Resolution note<textarea id="resolutionNote" placeholder="What changed on site?"></textarea></label></div>
+    <button id="save" class="primary wide">Confirm and save</button>
+  </section>
+
+  <section class="ask"><p class="eyebrow">ASK KAAMLOG</p><div><input id="question" placeholder="Mere ghar mein kya pending hai?"><button id="askButton">Ask</button></div><p id="answer" hidden></p><small id="sources"></small></section>
+  <section class="stats" id="stats"></section>
+  <section><div class="section-head"><div><p class="eyebrow">FOLLOW-UPS</p><h2>Open issues</h2></div></div><div id="issues" class="stack"></div></section>
+  <section><p class="eyebrow">SITE HISTORY</p><h2>Recent updates</h2><div id="updates" class="stack"></div></section>
+</main>
+<dialog id="issueDialog"><form method="dialog"><button class="dialog-close" value="cancel">×</button><p class="eyebrow">ISSUE FOLLOW-UP</p><h2 id="dialogTitle"></h2><div id="dialogMeta" class="muted"></div><label>Status<select id="dialogStatus"><option>Open</option><option>In progress</option><option>Resolved</option></select></label><label>Owner<input id="dialogOwner"></label><label>Priority<select id="dialogPriority"><option>Low</option><option>Medium</option><option>High</option></select></label><label>Follow-up date<input id="dialogDue" type="date"></label><label id="dialogResolutionWrap">Resolution note<textarea id="dialogResolution"></textarea></label><button id="updateIssue" type="button" class="primary wide">Save issue</button><hr><strong>Comments</strong><div id="comments" class="comments"></div><label>Add comment<textarea id="commentBody" placeholder="Add a site note or update"></textarea></label><button id="addComment" type="button" class="secondary">Add comment</button></form></dialog>
+<div id="toast" role="status"></div><script src="/app.js"></script>
+</body></html>

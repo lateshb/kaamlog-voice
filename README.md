@@ -24,22 +24,24 @@ No package install, API key, environment file, or paid service is required.
 
 ## Core flow
 
-1. Select Hindi/Hinglish or English and tap the large microphone button.
-2. Speak a progress update or type it if browser speech recognition is unavailable.
-3. KaamLog extracts work, area, status, materials, and a possible blocker using local rules.
+1. Select one of the seeded projects, then select Hindi/Hinglish or English.
+2. Tap the large microphone button. Stop, replay the captured audio, retry, or type an update when recognition is unavailable.
+3. Attach up to three site photos, then review KaamLog's locally extracted work, area, status, materials, possible blocker and any uncertain details.
 4. Correct the editable review fields and explicitly confirm the save.
-5. A confirmed blocker becomes an Open issue. Mark it Resolved only after adding a resolution note.
-6. Ask simple questions such as “Mere ghar mein kya pending hai?” and receive an answer based on saved records.
+5. A confirmed blocker becomes an Open issue with owner, priority and follow-up date. Users can add comments and update the issue from its detail view.
+6. When a new update resembles an unresolved issue, KaamLog offers a match. It never closes an issue until the user ticks confirmation and adds a resolution note.
+7. If the network is unavailable while saving, KaamLog retains the confirmed update in browser storage and syncs it when the connection returns.
+8. Ask simple questions such as “Mere ghar mein kya pending hai?” and receive an answer with the dates and original records that support it.
 
 ## Technology and trade-offs
 
 - UI: mobile-first vanilla web app (no external frontend dependency)
 - API: Node.js built-in HTTP server
 - Data: SQLite (`node:sqlite`) persisted in a Docker volume
-- Voice: browser Web Speech API when supported; manual text is the graceful fallback
+- Voice: browser Web Speech API when supported; captured audio replay and manual text are graceful fallbacks
 - Extraction: transparent local pattern rules—no API key or external AI model is required
 
-The prototype deliberately does not claim offline audio transcription. Browser speech recognition requires a compatible browser and may require internet access; typing remains available at all times. Photo attachments and automatic issue matching are planned finalist features.
+The prototype deliberately does not claim offline audio transcription. Browser speech recognition requires a compatible browser and may require internet access; typing remains available at all times. Offline support stores confirmed updates locally and retries them later; it does not transcribe new audio while offline. The local issue-match rule is a suggestion and always requires user confirmation before resolution.
 
 ## API
 
