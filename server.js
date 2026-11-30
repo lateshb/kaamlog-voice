@@ -258,4 +258,25 @@ const server = http.createServer(async (req,res) => {
     json(res,404,{error:'Not found'});
   } catch (error) { json(res,500,{error:error.message}); }
 });
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}; closing KaamLog cleanly.`);
+  server.close(() => {
+    try {
+      db.close();
+      process.exit(0);
+    } catch (error) {
+      console.error('Database shutdown failed:', error);
+      process.exit(1);
+    }
+  });
+  // The API test has already awaited its requests; close any idle keep-alive
+  // sockets so Windows can release the SQLite database and WAL files.
+  server.closeAllConnections?.();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
 server.listen(PORT, () => console.log(`KaamLog is running on http://localhost:${PORT}`));
