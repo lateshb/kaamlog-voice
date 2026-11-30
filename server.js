@@ -52,30 +52,94 @@ ensureColumn('issues', 'material_key', 'TEXT');
 ensureColumn('updates', 'synced_at', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_updates_client_id ON updates(project_id,client_id) WHERE client_id IS NOT NULL');
 
-function seed() {
-  const addProject = db.prepare('INSERT INTO projects (id,name,location,progress,areas) VALUES (?,?,?,?,?)');
-  if (!db.prepare('SELECT id FROM projects WHERE id=1').get()) addProject.run(1, 'Sharma Residence', 'Indore, Madhya Pradesh', 62, JSON.stringify(['Ground floor', 'First floor', 'Bathroom 2', 'Terrace']));
-  if (!db.prepare('SELECT id FROM projects WHERE id=2').get()) addProject.run(2, 'Mehta Renovation', 'Bhopal, Madhya Pradesh', 35, JSON.stringify(['Kitchen', 'Living room', 'Terrace']));
-  if (JSON.parse(db.prepare('SELECT areas FROM projects WHERE id=1').get().areas || '[]').length === 0) db.prepare('UPDATE projects SET areas=? WHERE id=1').run(JSON.stringify(['Ground floor', 'First floor', 'Bathroom 2', 'Terrace']));
-  const addArea=db.prepare('INSERT INTO areas (project_id,name,kind,sort) VALUES (?,?,?,?)');
-  if (!db.prepare('SELECT id FROM areas WHERE project_id=1').get()) ['Ground floor','First floor','Bathroom 1','Bathroom 2','Kitchen','Terrace','Staircase'].forEach((name,index)=>addArea.run(1,name,name.includes('floor')?'floor':'room',index));
-  if (!db.prepare('SELECT id FROM areas WHERE project_id=2').get()) ['Kitchen','Bathroom 1','Living room','Terrace'].forEach((name,index)=>addArea.run(2,name,'room',index));
-  const addPerson=db.prepare('INSERT INTO people (project_id,name,role,aliases) VALUES (?,?,?,?)');
-  if (!db.prepare('SELECT id FROM people WHERE project_id=1').get()) [['Ramesh','supervisor'],['Sanjay','electrician'],['Imran','plumber'],['Gupta Traders','supplier'],['Mr. Sharma','owner']].forEach(([name,role])=>addPerson.run(1,name,role,JSON.stringify([name.toLowerCase(),`${name} bhai`.toLowerCase()])));
-  const addUpdate = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at) VALUES (?,?,?,?,?,?,?,?)');
-  if (!db.prepare('SELECT id FROM updates WHERE project_id=1').get()) {
-    addUpdate.run(1, 'Ground floor masonry completed. 350 red bricks used.', 'Ground-floor masonry', 'Ground floor', 'Completed', JSON.stringify([{name:'Red bricks',quantity:'350'}]), '[]', '2026-11-28T10:30:00.000Z');
-    addUpdate.run(1, 'Bathroom 2 plumbing pending because pipes have not arrived.', 'Bathroom 2 plumbing', 'Bathroom 2', 'Pending', '[]', '[]', '2026-11-29T11:15:00.000Z');
-    addUpdate.run(1, 'Pipes arrived and bathroom 2 plumbing is complete.', 'Bathroom 2 plumbing', 'Bathroom 2', 'Completed', '[]', '[]', '2026-11-30T09:45:00.000Z');
-  }
-  if (!db.prepare('SELECT id FROM updates WHERE project_id=2').get()) addUpdate.run(2, 'Kitchen tiles removed. New tiles will arrive tomorrow.', 'Kitchen tile preparation', 'Kitchen', 'In progress', '[]', '[]', '2026-11-30T08:20:00.000Z');
-  const addIssue = db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note) VALUES (?,?,?,?,?,?,?,?,?)');
-  if (!db.prepare('SELECT id FROM issues WHERE project_id=1').get()) {
-    addIssue.run(1, 'Pipes had not arrived, blocking bathroom 2 plumbing.', 'Bathroom 2', 'Resolved', 'Ramesh', 'High', '2026-11-30', '2026-11-29T11:15:00.000Z', 'Pipes delivered; plumbing completed.');
-    addIssue.run(1, 'Electrical conduit inspection needs confirmation.', 'First floor', 'Open', 'Sanjay', 'Medium', '2026-12-02', '2026-11-30T09:00:00.000Z', '');
-  }
-  if (!db.prepare('SELECT id FROM issues WHERE project_id=2').get()) addIssue.run(2, 'Kitchen delivery date needs confirmation.', 'Kitchen', 'In progress', 'Priya', 'Low', '2026-12-01', '2026-11-30T08:20:00.000Z', '');
-  if (!db.prepare('SELECT id FROM comments WHERE issue_id=2').get() && db.prepare('SELECT id FROM issues WHERE id=2').get()) db.prepare('INSERT INTO comments (issue_id,body,created_at) VALUES (?,?,?)').run(2, 'Please confirm the electrician visit time.', '2026-11-30T10:00:00.000Z');
+function seed(){
+ const at=(offset,hour=10)=>{const date=new Date();date.setDate(date.getDate()+offset);date.setHours(hour,30,0,0);return date.toISOString()};
+ const day=(offset)=>{const date=new Date();date.setDate(date.getDate()+offset);return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0')};
+ if(!db.prepare('SELECT id FROM projects LIMIT 1').get()){
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const addProject=db.prepare('INSERT INTO projects (id,name,location,progress,areas,owner_name,start_date,target_date,project_type,status) VALUES (?,?,?,?,?,?,?,?,?,?)');
+   addProject.run(1,'Sharma Residence','Indore, Madhya Pradesh',0,JSON.stringify(['Ground floor','First floor','Bathroom 1','Bathroom 2','Kitchen','Terrace','Staircase']),'Mr. Sharma',day(-45),day(75),'new house','active');
+   addProject.run(2,'Mehta Renovation','Bhopal, Madhya Pradesh',0,JSON.stringify(['Kitchen','Bathroom 1','Living room','Terrace']),'Mehta Family',day(-20),day(30),'renovation','active');
+   const addArea=db.prepare('INSERT INTO areas (project_id,name,kind,sort) VALUES (?,?,?,?)');
+   ['Ground floor','First floor','Bathroom 1','Bathroom 2','Kitchen','Terrace','Staircase'].forEach((name,index)=>addArea.run(1,name,name.toLowerCase().includes('floor')?'floor':'room',index));
+   ['Kitchen','Bathroom 1','Living room','Terrace'].forEach((name,index)=>addArea.run(2,name,'room',index));
+   const addPerson=db.prepare('INSERT INTO people (project_id,name,role,phone,aliases) VALUES (?,?,?,?,?)');
+   [
+    [1,'Ramesh','supervisor','',['ramesh','ramesh bhai']],
+    [1,'Sanjay','electrician','',['sanjay','sanjay bhai']],
+    [1,'Imran','plumber','',['imran','imran bhai']],
+    [1,'Gupta Traders','supplier','',['gupta','gupta traders','gupta ji']],
+    [1,'Mr. Sharma','owner','',['sharma','mr sharma']],
+    [2,'Priya','supervisor','',['priya','priya ji']],
+    [2,'Rahul','plumber','',['rahul','rahul bhai']],
+    [2,'Mehta Family','owner','',['mehta','mehta family']]
+   ].forEach(person=>addPerson.run(...person));
+   const areaId=(pid,name)=>db.prepare('SELECT id FROM areas WHERE project_id=? AND name=?').get(pid,name)?.id||null;
+   const addUpdate=db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at,transcript_lang,input_mode,reporter_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+   const addItem=db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
+   const addMaterial=db.prepare('INSERT INTO material_logs (update_id,project_id,material_key,material_label,quantity,unit,direction,area_id,confidence) VALUES (?,?,?,?,?,?,?,?,?)');
+   const addLabour=db.prepare('INSERT INTO labour_logs (update_id,project_id,category,count,hours,area_id,area_text,date,direction,confidence) VALUES (?,?,?,?,?,?,?,?,?,?)');
+   const addRecord=(pid,transcript,work,area,status,reporter,createdAt,items,materials=[],labour=[])=>{
+    const result=addUpdate.run(pid,transcript,work,area,status,'[]','[]',createdAt,'hi-IN','demo',reporter);
+    const id=Number(result.lastInsertRowid);
+    for(const item of items)addItem.run(id,item.activity,item.trade||'other',areaId(pid,item.area)||null,item.area||'',item.status||'unknown',item.note||transcript,JSON.stringify({evidence:item.note||transcript,level:'high'}));
+    for(const m of materials)addMaterial.run(id,pid,m.key,m.label,m.quantity??null,m.unit??null,m.direction,m.area?areaId(pid,m.area):null,JSON.stringify({evidence:m.evidence||transcript,quantity:m.quantity?'high':'missing',unit:m.unit?'high':'missing'}));
+    for(const l of labour)addLabour.run(id,pid,l.category,l.count??null,l.hours??null,l.area?areaId(pid,l.area):null,l.area||'',createdAt.slice(0,10),l.direction||'present',JSON.stringify({evidence:l.evidence||transcript}));
+    return id;
+   };
+   // Three-day end-to-end narrative: report → assign → supplier update → receive → close.
+   const reportId=addRecord(1,
+    'First floor shuttering complete. Bathroom 2 plumbing blocked because CPVC pipes have not arrived. Four carpenters and two helpers worked today.',
+    'Shuttering completed; Bathroom 2 plumbing blocked','First floor / Bathroom 2','Pending','Ramesh',at(-2,9),
+    [{activity:'Shuttering',trade:'civil',area:'First floor',status:'completed'},{activity:'Plumbing',trade:'plumbing',area:'Bathroom 2',status:'blocked'}],
+    [],
+    [{category:'carpenter',count:4,area:'First floor',direction:'present'},{category:'helper',count:2,area:'First floor',direction:'present'}]
+   );
+   const issueInsert=db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note,source_update_id,trade,blocker_type,owner_person_id,material_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+   const issueResult=issueInsert.run(1,'CPVC pipes not delivered; Bathroom 2 plumbing cannot start.','Bathroom 2','Open','Ramesh','High',day(-1),at(-2,9),'',reportId,'plumbing','material',db.prepare("SELECT id FROM people WHERE project_id=1 AND name='Ramesh'").get().id,'pipes');
+   const issueId=Number(issueResult.lastInsertRowid);
+   const addEvent=db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,update_id,created_at) VALUES (?,?,?,?,?,?,?)');
+   addEvent.run(issueId,'created','','Open','Reported by Ramesh',reportId,at(-2,9));
+   addEvent.run(issueId,'assigned','','Ramesh','Assigned to site supervisor',reportId,at(-2,9));
+   const taskResult=db.prepare('INSERT INTO tasks (project_id,update_id,issue_id,title,description,due_date,priority,assigned_to,status,created_at,source) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(1,reportId,issueId,'Confirm CPVC pipe delivery','Call Gupta Traders and confirm delivery to Bathroom 2.',day(-1),'High','Ramesh','Open',at(-2,9),'demo');
+   const taskId=Number(taskResult.lastInsertRowid);
+   db.prepare('INSERT INTO comments (issue_id,body,created_at) VALUES (?,?,?)').run(issueId,'Called Gupta Traders. Delivery was promised for tomorrow morning.',at(-1,10));
+   addEvent.run(issueId,'comment','','','Supplier promised next-morning delivery.',reportId,at(-1,10));
+   db.prepare("UPDATE issues SET status='In progress' WHERE id=?").run(issueId);
+   addEvent.run(issueId,'status_changed','Open','In progress','Delivery confirmation received',reportId,at(-1,10));
+   addRecord(1,'Gupta Traders confirmed CPVC pipes will reach the site tomorrow morning. Bathroom 2 plumbing is waiting for delivery.','CPVC pipe delivery follow-up','Bathroom 2','Pending','Ramesh',at(-1,10),
+    [{activity:'Plumbing material follow-up',trade:'plumbing',area:'Bathroom 2',status:'pending'}],
+    [{key:'pipes',label:'CPVC pipes',quantity:'',unit:'',direction:'ordered',area:'Bathroom 2',evidence:'Delivery confirmed for tomorrow'}]
+   );
+   const closeId=addRecord(1,'CPVC pipes received at site. Bathroom 2 plumbing completed.','Bathroom 2 plumbing completed','Bathroom 2','Completed','Ramesh',at(0,9),
+    [{activity:'Plumbing',trade:'plumbing',area:'Bathroom 2',status:'completed'}],
+    [{key:'pipes',label:'CPVC pipes',quantity:'',unit:'',direction:'received',area:'Bathroom 2',evidence:'CPVC pipes received'}]
+   );
+   db.prepare("UPDATE issues SET status='Resolved',resolution_note='CPVC pipes received; Bathroom 2 plumbing completed.',resolved_at=?,resolved_by_update_id=? WHERE id=?").run(at(0,9),closeId,issueId);
+   addEvent.run(issueId,'resolved','In progress','Resolved','CPVC pipes received; Bathroom 2 plumbing completed.',closeId,at(0,9));
+   db.prepare("UPDATE tasks SET status='Completed',completed_at=? WHERE id=?").run(at(0,9),taskId);
+   // Independent project demonstrates the same workflow without cross-project leakage.
+   addRecord(2,'Kitchen tiles removed. New tiles are required before fitting can start.','Kitchen tile preparation','Kitchen','In progress','Priya',at(-2,11),
+    [{activity:'Tile removal',trade:'finishing',area:'Kitchen',status:'completed'}],
+    [{key:'tiles',label:'Floor tiles',quantity:'',unit:'',direction:'required',area:'Kitchen',evidence:'New tiles are required'}]
+   );
+   const secondIssue=issueInsert.run(2,'New floor tiles required for kitchen fitting.','Kitchen','Open','Priya','Medium',day(1),at(-2,11),'',null,'finishing','material',db.prepare("SELECT id FROM people WHERE project_id=2 AND name='Priya'").get().id,'tiles');
+   addEvent.run(Number(secondIssue.lastInsertRowid),'created','','Open','Kitchen tile preparation issue',null,at(-2,11));
+   db.prepare('INSERT INTO comments (issue_id,body,created_at) VALUES (?,?,?)').run(Number(secondIssue.lastInsertRowid),'Supplier quotation requested.',at(-1,12));
+   addEvent.run(Number(secondIssue.lastInsertRowid),'comment','','','Supplier quotation requested.',null,at(-1,12));
+   db.prepare("UPDATE tasks SET status='Completed',completed_at=? WHERE id=?").run(at(0,9),taskId);
+   // Seed weighted milestones as a baseline; current progress is computed from this plan.
+   createDefaultMilestones(1);
+   createDefaultMilestones(2);
+   db.prepare("UPDATE milestones SET status='done',progress=100 WHERE project_id=1 AND stage_key IN ('foundation','plinth','columns','slabs','brickwork','conduit')").run();
+   db.prepare("UPDATE milestones SET status='in_progress',progress=45 WHERE project_id=1 AND stage_key='plumbing'").run();
+   db.prepare("UPDATE milestones SET status='done',progress=100 WHERE project_id=2 AND stage_key='demolition'").run();
+   db.prepare("UPDATE milestones SET status='in_progress',progress=25 WHERE project_id=2 AND stage_key='plumbing_electrical'").run();
+   db.exec('COMMIT');
+  }catch(error){db.exec('ROLLBACK');throw error}
+ }
 }
 seed();
 
