@@ -15,21 +15,21 @@ const numberWordPattern = Object.keys(words).sort((a,b)=>b.length-a.length).join
 const unitWords = 'bags?|bori|kg|kilo|trolley|truck|tanker|brass|nos|piece|pcs|litre|ltr|box|coil|ft|feet|m|cement|बोरी|किलो|टन|ट्रॉली|ट्रक|टुकड़े|नग';
 function numberFrom(raw) {
   const value=String(raw||'').trim().toLowerCase();
-  if (/^\\d+(?:\\.\\d+)?(?:\\s*-\\s*\\d+(?:\\.\\d+)?)?$/.test(value)) return value.replace(/\\s/g,'');
+  if (/^\d+(?:\.\d+)?(?:\s*-\s*\d+(?:\.\d+)?)?$/.test(value)) return value.replace(/\s/g,'');
   if (words[value]!==undefined) return String(words[value]);
-  const pair=value.split(/\\s+/);
+  const pair=value.split(/\s+/);
   if (pair.length===2 && words[pair[0]]!==undefined && ['sau','सौ'].includes(pair[1])) return String(words[pair[0]]*100);
   return '';
 }
 function findQuantityAround(text,index) {
   const before=String(text||'').slice(Math.max(0,index-55),index);
-  const pattern=new RegExp('('+numberWordPattern+'(?:\\\\s+(?:sau|सौ))?|\\\\d+(?:\\\\.\\\\d+)?(?:\\\\s*-\\\\s*\\\\d+(?:\\\\.\\\\d+)?)?)(?:\\\\s+(?:'+unitWords+'))?\\\\s*$','iu');
+  const pattern=new RegExp('('+numberWordPattern+'(?:\\s+(?:sau|सौ))?|\\d+(?:\\.\\d+)?(?:\\s*-\\s*\\d+(?:\\.\\d+)?)?)(?:\\s+(?:'+unitWords+'))?\\s*$','iu');
   const match=before.match(pattern);
   return match?numberFrom(match[1]):'';
 }
 function findQuantityAfter(text) {
   const after=String(text||'').slice(0,45);
-  const pattern=new RegExp('^\\\\s*('+numberWordPattern+'(?:\\\\s+(?:sau|सौ))?|\\\\d+(?:\\\\.\\\\d+)?)(?:\\\\s+(?:'+unitWords+'))?','iu');
+  const pattern=new RegExp('^\\s*('+numberWordPattern+'(?:\\s+(?:sau|सौ))?|\\d+(?:\\.\\d+)?)(?:\\s+(?:'+unitWords+'))?','iu');
   const match=after.match(pattern);
   return match?numberFrom(match[1]):'';
 }
