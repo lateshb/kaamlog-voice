@@ -7,6 +7,7 @@ let audioUrl;
 let selectedPhotos = [];
 let selectedMatch;
 let selectedIssue;
+let askRecognition;
 
 const esc = value => String(value || '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
 const fmt = value => new Intl.DateTimeFormat('en-IN', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}).format(new Date(value));
@@ -57,7 +58,11 @@ async function syncQueue() {
 }
 
 function renderAreas(project) {
-  $('#area').innerHTML = `<option value="">Select area or floor</option>${project.areas.map(area => `<option>${esc(area)}</option>`).join('')}`;
+  const options = project.areas.map(area => `<option>${esc(area)}</option>`).join('');
+  $('#area').innerHTML = `<option value="">Select area or floor</option>${options}`;
+  const savedArea = $('#activeArea').value || localStorage.getItem('kaamlog-active-area') || '';
+  $('#activeArea').innerHTML = `<option value="">All areas</option>${options}`;
+  if (project.areas.includes(savedArea)) $('#activeArea').value = savedArea;
 }
 
 function render(data) {
@@ -150,7 +155,8 @@ async function analyse() {
     current = await api('/api/extract', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({project_id:projectId(), transcript:$('#transcript').value})});
     $('#reviewTranscript').value = current.transcript;
     $('#work').value = current.work;
-    $('#area').value = [...$('#area').options].some(option => option.value.toLowerCase() === current.area.toLowerCase()) ? current.area : '';
+    const extractedArea = [...$('#area').options].find(option => option.value.toLowerCase() === current.area.toLowerCase())?.value;
+    $('#area').value = extractedArea || $('#activeArea').value || '';
     $('#status').value = current.status;
     $('#materials').value = current.materials.map(item => `${item.quantity} ${item.name}`).join(', ');
     $('#issueBox').hidden = !current.issue;
@@ -204,6 +210,20 @@ async function ask() {
   } catch (error) { toast(error.message); }
 }
 
+function askByVoice() {
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech) { $('#askVoiceState').textContent = 'Voice questions are unavailable here. Type your question instead.'; return; }
+  if (askRecognition) { askRecognition.stop(); return; }
+  askRecognition = new Speech();
+  askRecognition.lang = $('#language').value;
+  askRecognition.interimResults = false;
+  askRecognition.onstart = () => { $('#askMic').classList.add('recording'); $('#askVoiceState').textContent = 'Listening for your question…'; };
+  askRecognition.onresult = event => { $('#question').value = event.results[0][0].transcript; ask(); };
+  askRecognition.onerror = event => { $('#askVoiceState').textContent = `Could not hear the question (${event.error}). Please type it.`; };
+  askRecognition.onend = () => { $('#askMic').classList.remove('recording'); if (!$('#askVoiceState').textContent.includes('Could not')) $('#askVoiceState').textContent = $('#question').value ? 'Question transcribed.' : ''; askRecognition = null; };
+  askRecognition.start();
+}
+
 function openIssue(id) {
   selectedIssue = dashboard.issues.find(issue => issue.id === id);
   $('#dialogTitle').textContent = selectedIssue.description;
@@ -239,8 +259,12 @@ $('#cancelReview').onclick = () => { $('#review').hidden=true; resetCapture(); }
 $('#save').onclick = saveUpdate;
 $('#resolveMatch').onchange = event => { $('#resolutionWrap').hidden=!event.target.checked; };
 $('#askButton').onclick = ask;
+$('#askMic').onclick = askByVoice;
 $('#question').onkeydown = event => { if (event.key === 'Enter') ask(); };
 $('#projectSelect').onchange = load;
+$('#activeArea').onchange = () => { localStorage.setItem('kaamlog-active-area', $('#activeArea').value); };
+$('#role').value = localStorage.getItem('kaamlog-role') || 'field';
+$('#role').onchange = () => { localStorage.setItem('kaamlog-role', $('#role').value); toast($('#role').value === 'owner' ? 'Owner view selected. Ask KaamLog for project status.' : 'Field contributor view selected. Record the site update.'); };
 $('#syncNow').onclick = syncQueue;
 $('#updateIssue').onclick = updateIssue;
 $('#addComment').onclick = addComment;
@@ -253,4 +277,5 @@ $('#photos').onchange = async event => {
 window.addEventListener('online', syncQueue);
 window.addEventListener('offline', () => syncState('Offline - confirmed updates stay on this device', true));
 syncState(navigator.onLine ? 'Saved locally and synced' : 'Offline - confirmed updates stay on this device', !navigator.onLine);
+$('#activeArea').value = localStorage.getItem('kaamlog-active-area') || '';
 load();

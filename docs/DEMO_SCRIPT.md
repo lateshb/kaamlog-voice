@@ -8,7 +8,7 @@ Show the KaamLog dashboard on a phone-sized browser window. Point to the recent 
 
 ## 0:18-0:35 - Voice-first interaction
 
-"A supervisor starts with one large microphone button. KaamLog supports Hindi, Hinglish and English. If speech recognition is unavailable, they can type instead, so the workflow never blocks."
+"A supervisor selects the project and optional work area, then starts with one large microphone button. KaamLog supports Hindi, Hinglish and English. If speech recognition is unavailable, they can type instead, so the workflow never blocks."
 
 Select Hindi/Hinglish. Tap the microphone. If live speech is unreliable during recording, use the text fallback and say so briefly.
 
@@ -26,11 +26,11 @@ Click **Review update**.
 
 "It never silently saves an AI guess. The supervisor can correct the activity, floor, status and material use. Because there is a blocker, KaamLog proposes a follow-up. The user can add an owner and due date only if they know them."
 
-Show the editable review fields. Add `Ramesh` and a follow-up date. Click **Confirm and save**.
+Show the editable review fields and the uncertainty cue if it appears. Attach one photo, add `Ramesh`, set High priority and add a follow-up date. Click **Confirm and save**.
 
 ## 1:35-2:05 - Track the issue
 
-"The update enters the site history and the blocker becomes an Open issue. The dashboard now gives the owner one place to see progress and pending work."
+"The update enters the site history and the blocker becomes an Open issue. The issue retains its owner, priority, due date and attached site evidence. The dashboard now gives the owner one place to see progress and pending work."
 
 Scroll to the new issue and show it as Open.
 
@@ -42,11 +42,11 @@ Say or paste:
 
 Review and save it. Then click **Mark resolved** on the related issue and add the resolution note: `Pipes delivered; plumbing completed.`
 
-"Resolution is explicit. A later update can suggest that an issue is ready to close, but the user confirms the final status."
+"KaamLog suggests a matching unresolved issue, but does not close it automatically. The user ticks the confirmation and adds the resolution note."
 
 ## 2:35-2:55 - Ask the project record
 
-Ask: `Mere ghar mein kya pending hai?`
+Ask by voice: `Mere ghar mein kya pending hai?`
 
 "Owners can ask a short question and KaamLog answers from saved project records, with the recent records shown as support."
 

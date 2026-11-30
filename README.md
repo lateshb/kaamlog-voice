@@ -24,14 +24,14 @@ No package install, API key, environment file, or paid service is required.
 
 ## Core flow
 
-1. Select one of the seeded projects, then select Hindi/Hinglish or English.
+1. Select one of the seeded projects, optionally set a floor or area, choose Field contributor or Project owner, then select Hindi/Hinglish or English.
 2. Tap the large microphone button. Stop, replay the captured audio, retry, or type an update when recognition is unavailable.
 3. Attach up to three site photos, then review KaamLog's locally extracted work, area, status, materials, possible blocker and any uncertain details.
 4. Correct the editable review fields and explicitly confirm the save.
 5. A confirmed blocker becomes an Open issue with owner, priority and follow-up date. Users can add comments and update the issue from its detail view.
 6. When a new update resembles an unresolved issue, KaamLog offers a match. It never closes an issue until the user ticks confirmation and adds a resolution note.
 7. If the network is unavailable while saving, KaamLog retains the confirmed update in browser storage and syncs it when the connection returns.
-8. Ask simple questions such as “Mere ghar mein kya pending hai?” and receive an answer with the dates and original records that support it.
+8. Ask simple questions such as “Mere ghar mein kya pending hai?” by voice or text and receive an answer with the dates and original records that support it.
 
 ## Technology and trade-offs
 

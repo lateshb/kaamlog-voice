@@ -16,6 +16,8 @@
     </div>
     <div class="top-controls">
       <select id="projectSelect" aria-label="Choose project"></select>
+      <select id="activeArea" aria-label="Choose area or floor"><option value="">All areas</option></select>
+      <select id="role" aria-label="Choose your role"><option value="field">Field contributor</option><option value="owner">Project owner</option></select>
       <select id="language" aria-label="Speech language"><option value="hi-IN">हिंदी / Hinglish</option><option value="en-IN">English (India)</option></select>
     </div>
   </header>
@@ -43,7 +45,7 @@
     <button id="save" class="primary wide">Confirm and save</button>
   </section>
 
-  <section class="ask"><p class="eyebrow">ASK KAAMLOG</p><div><input id="question" placeholder="Mere ghar mein kya pending hai?"><button id="askButton">Ask</button></div><p id="answer" hidden></p><small id="sources"></small></section>
+  <section class="ask"><p class="eyebrow">ASK KAAMLOG</p><div><input id="question" placeholder="Mere ghar mein kya pending hai?"><button id="askMic" class="secondary" aria-label="Ask by voice">🎙</button><button id="askButton">Ask</button></div><p id="askVoiceState" class="muted"></p><p id="answer" hidden></p><small id="sources"></small></section>
   <section class="stats" id="stats"></section>
   <section><div class="section-head"><div><p class="eyebrow">FOLLOW-UPS</p><h2>Open issues</h2></div></div><div id="issues" class="stack"></div></section>
   <section><p class="eyebrow">SITE HISTORY</p><h2>Recent updates</h2><div id="updates" class="stack"></div></section>
