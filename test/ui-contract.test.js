@@ -8,7 +8,7 @@ const app=fs.readFileSync(path.join(root,'public/app.js'),'utf8');
 test('every static DOM id referenced by the app exists in the HTML',()=>{
   const refs=[...app.matchAll(/\$\(['"]#([A-Za-z][\w-]*)['"]\)/g)].map(match=>match[1]);
   const dynamic=new Set(['confirmResolution','resolutionNote']);
-  const missing=[...new Set(refs)].filter(id=>!dynamic.has(id)&&!new RegExp('id=["\\']'+id+'["\\']').test(html));
+  const missing=[...new Set(refs)].filter(id=>!dynamic.has(id)&&!html.includes('id="'+id+'"'));
   assert.deepEqual(missing,[]);
 });
 test('review form has a manual work-item fallback and no dead control selectors',()=>{
