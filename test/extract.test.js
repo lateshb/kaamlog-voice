@@ -9,3 +9,13 @@ test('extracts worker and finish activities',()=>{const r=extract('Kitchen tiles
 test('parses Hindi number words and quantities after a material name',()=>{assert.equal(numberFrom('बीस'),'20');const r=extract('First floor पर बीस cement bags use hue.',{areas});assert.equal(r.materials.length,1);assert.equal(r.materials[0].quantity,'20');});
 test('parses common quantity-first phrasing',()=>{const r=extract('Used 20 bags of cement on first floor.',{areas});assert.equal(r.materials.length,1);assert.equal(r.materials[0].quantity,'20');});
 test('keeps an unclassified spoken report visible as an editable site note',()=>{const r=extract('Site par aaj kaam hua.',{areas});assert.equal(r.items.length,1);assert.match(r.items[0].activity,/Site note/);assert.equal(r.items[0].note,'Site par aaj kaam hua.');assert.equal(r.materials.length,0);assert.ok(r.uncertain.some(item=>item.field==='activity'));});
+
+test('recognizes a broken lift as a blocker and electrician visit as a dated follow-up',()=>{
+ const r=extract('number is here to arrive and the lift is still not working and some electrician will come tomorrow',{areas,now:new Date('2026-11-30T12:00:00.000Z')});
+ assert.equal(r.items.length,2);
+ assert.ok(r.items.some(item=>/Lift/.test(item.activity)&&item.status==='blocked'));
+ assert.ok(r.items.some(item=>/Electrician visit/.test(item.activity)&&item.status==='pending'));
+ assert.equal(r.issues.length,2);
+ assert.ok(r.issues.some(issue=>issue.blocker_type==='equipment'));
+ assert.ok(r.issues.some(issue=>issue.blocker_type==='service'&&issue.due_date==='2026-12-01'));
+});
