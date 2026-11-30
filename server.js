@@ -94,18 +94,12 @@ function projectId(value) {
   return db.prepare('SELECT id FROM projects WHERE id=?').get(id) ? id : 1;
 }
 
-function issueWords(value) {
-  return normal(value).toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !['with','that','because','have','from','work','pending','plumbing'].includes(word));
+function findFollowUps(project,draft,transcript) {
+  const hash=transcriptHash(transcript);
+  const excluded=db.prepare('SELECT issue_id FROM match_dismissals WHERE project_id=? AND transcript_hash=?').all(project).map(row=>row.issue_id);
+  const open=db.prepare("SELECT * FROM issues WHERE project_id=? AND status!='Resolved'").all(project);
+  return findMatches(open,draft,transcript,{excludedIssueIds:excluded});
 }
-
-function findFollowUps(project, area, transcript) {
-  const words = issueWords(`${area} ${transcript}`);
-  return db.prepare("SELECT id,description,area,status,owner,priority FROM issues WHERE project_id=? AND status != 'Resolved'").all(project)
-    .map(issue => ({...issue, score: issueWords(`${issue.area} ${issue.description}`).filter(word => words.includes(word)).length}))
-    .filter(issue => issue.score > 0 || (area && String(issue.area || '').toLowerCase() === area.toLowerCase()))
-    .sort((a,b) => b.score-a.score).slice(0,3);
-}
-
 function legacyExtract(text, project) {
   const transcript = normal(text);
   const area = (transcript.match(/(?:first|second|ground) floor|bathroom\s*\d+|kitchen|terrace|living room|site/iu) || [])[0] || '';
@@ -202,70 +196,133 @@ const server = http.createServer(async (req,res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const project = projectId(url.searchParams.get('project'));
-    if (req.method === 'GET' && url.pathname === '/api/dashboard') return json(res,200,dashboard(project));
+    if (req.method === 'GET' && url.pathname === '/api/health') return json(res,200,{ok:true,service:'kaamlog',time:now()});
+    if (req.method === 'GET' && url.pathname === '/api/dashboard') return json(res,200,dashboard(project,url.searchParams.get('role')||'owner'));
     if (req.method === 'GET' && url.pathname === '/api/projects') return json(res,200,dashboard(project).projects);
+
+    const projectDashboard=url.pathname.match(/^\/api\/projects\/(\d+)\/dashboard$/);
+    if(req.method==='GET'&&projectDashboard)return json(res,200,dashboard(Number(projectDashboard[1]),url.searchParams.get('role')||'owner'));
+    const projectIssues=url.pathname.match(/^\/api\/projects\/(\d+)\/issues$/);
+    if(req.method==='GET'&&projectIssues){
+      const projectNumber=Number(projectIssues[1]),status=url.searchParams.get('status'),overdueOnly=url.searchParams.get('overdue')==='1';
+      const today=isoDate();
+      let list=db.prepare('SELECT * FROM issues WHERE project_id=? ORDER BY created_at DESC').all(projectNumber).map(getIssue);
+      if(status)list=list.filter(item=>item.status.toLowerCase()===status.toLowerCase());
+      if(overdueOnly)list=list.filter(item=>item.status!=='Resolved'&&item.due_date&&item.due_date<today);
+      return json(res,200,list);
+    }
+    if(req.method==='GET'&&url.pathname==='/api/materials'){
+      const data=dashboard(project);
+      return json(res,200,{totals:data.material_totals,transactions:data.updates.flatMap(update=>(update.material_logs||[]).map(entry=>({...entry,update_id:update.id,created_at:update.created_at,transcript:update.transcript})))});
+    }
+    if(req.method==='GET'&&url.pathname==='/api/tasks'){
+      const status=url.searchParams.get('status'),person=url.searchParams.get('person'),today=isoDate();
+      let rows=db.prepare('SELECT * FROM tasks WHERE project_id=? ORDER BY COALESCE(due_date,\'9999-12-31\'),created_at DESC').all(project);
+      if(status)rows=rows.filter(task=>task.status.toLowerCase()===status.toLowerCase());
+      if(person)rows=rows.filter(task=>String(task.assigned_to||'').toLowerCase().includes(person.toLowerCase()));
+      if(url.searchParams.get('overdue')==='1')rows=rows.filter(task=>task.status!=='Completed'&&task.due_date&&task.due_date<today);
+      return json(res,200,rows);
+    }
+    if(req.method==='GET'&&url.pathname==='/api/milestones')return json(res,200,db.prepare('SELECT * FROM milestones WHERE project_id=? ORDER BY id').all(project));
+
     if (req.method === 'POST' && url.pathname === '/api/extract') {
-      const input = await parseBody(req); const data=dashboard(projectId(input.project_id));
-      const draft=extractDraft(input.transcript,{areas:data.areas,people:data.people,now:new Date()});
-      draft.matches=findFollowUps(data.project.id,draft.items.map(item=>item.area_text).filter(Boolean).join(' '),input.transcript);
+      const input=await parseBody(req),transcript=normal(input.transcript);
+      if(!transcript)return json(res,400,{error:'A transcript is required.'});
+      if(transcript.length>2000)return json(res,413,{error:'Keep each update under 2,000 characters.'});
+      const data=dashboard(projectId(input.project_id));
+      const draft=extractDraft(transcript,{areas:data.areas,people:data.people,now:new Date()});
+      draft.matches=findFollowUps(data.project.id,draft,transcript);
+      draft.transcript=transcript;
       return json(res,200,draft);
     }
+    if(req.method==='POST'&&url.pathname==='/api/matches/dismiss'){
+      const input=await parseBody(req),selectedProject=projectId(input.project_id),issueId=Number(input.issue_id),hash=transcriptHash(input.transcript);
+      const issue=db.prepare('SELECT id FROM issues WHERE id=? AND project_id=?').get(issueId,selectedProject);
+      if(!issue)return json(res,404,{error:'Issue not found in this project.'});
+      db.prepare('INSERT OR IGNORE INTO match_dismissals (project_id,transcript_hash,issue_id,created_at) VALUES (?,?,?,?)').run(selectedProject,hash,issueId,now());
+      return json(res,200,{ok:true});
+    }
     if (req.method === 'POST' && url.pathname === '/api/updates') {
-      const input = await parseBody(req);
-      const selectedProject = projectId(input.project_id);
-      const transcript = normal(input.transcript);
-      if (!transcript) return json(res,400,{error:'A spoken or typed update is required.'});
-      const items = Array.isArray(input.items) ? input.items.slice(0,30) : [];
-      const materials = Array.isArray(input.materials) ? input.materials.slice(0,50) : [];
-      const issueDrafts = Array.isArray(input.issues) ? input.issues.slice(0,20) : (normal(input.issue?.description) ? [input.issue] : []);
-      if (issueDrafts.some(item => !normal(item.description))) return json(res,400,{error:'Every follow-up needs a description.'});
-      if (Number(input.resolve_issue_id) && !normal(input.resolution_note)) return json(res,400,{error:'Add a resolution note before resolving an issue.'});
-      const attachments = Array.isArray(input.attachments) ? input.attachments.filter(item => String(item).startsWith('data:image/')).slice(0,3) : [];
+      const input=await parseBody(req);
+      const selectedProject=projectId(input.project_id);
+      const transcript=normal(input.transcript);
+      if(!transcript)return json(res,400,{error:'A spoken or typed update is required.'});
+      if(transcript.length>2000)return json(res,413,{error:'Keep each update under 2,000 characters.'});
+      const clientId=normal(input.client_id);
+      if(clientId){
+        const duplicate=db.prepare('SELECT id FROM updates WHERE project_id=? AND client_id=?').get(selectedProject,clientId);
+        if(duplicate)return json(res,200,{id:duplicate.id,duplicate:true});
+      }
+      const items=Array.isArray(input.items)?input.items.slice(0,30):[];
+      const materials=Array.isArray(input.materials)?input.materials.slice(0,50):[];
+      const labour=Array.isArray(input.labour)?input.labour.slice(0,30):[];
+      const issueDrafts=Array.isArray(input.issues)?input.issues.slice(0,20):(normal(input.issue?.description)?[input.issue]:[]);
+      const taskDrafts=Array.isArray(input.tasks)?input.tasks.slice(0,40):[];
+      const milestones=Array.isArray(input.milestones)?input.milestones.slice(0,40):[];
+      if(issueDrafts.some(item=>!normal(item.description)))return json(res,400,{error:'Every follow-up needs a description.'});
+      if(taskDrafts.some(item=>!normal(item.title)))return json(res,400,{error:'Every task needs a title.'});
+      if(Number(input.resolve_issue_id)&&!normal(input.resolution_note))return json(res,400,{error:'Add a resolution note before resolving an issue.'});
+      const attachments=Array.isArray(input.attachments)?input.attachments.filter(item=>String(item).startsWith('data:image/')).slice(0,5):[];
       let saved;
       db.exec('BEGIN IMMEDIATE');
-      try {
-        const result = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at) VALUES (?,?,?,?,?,?,?,?)')
-          .run(selectedProject,transcript,normal(input.work),normal(input.area),input.status || 'In progress',JSON.stringify(materials),JSON.stringify(attachments),now());
-        const updateId = Number(result.lastInsertRowid);
-        const draftItems = items.length ? items : [{activity:normal(input.work)||'Site note',trade:'other',area_id:null,area_text:normal(input.area),status:String(input.status||'In progress').toLowerCase().replace(' ','_'),note:transcript,confidence:{}}];
-        const insertItem = db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
-        draftItems.forEach(item => insertItem.run(updateId,normal(item.activity)||'Site note',normal(item.trade)||'other',item.area_id||null,normal(item.area_text||item.area),String(item.status||'in_progress').toLowerCase().replaceAll(' ','_'),normal(item.note),JSON.stringify(item.confidence||{})));
-        const insertMaterial = db.prepare('INSERT INTO material_logs (update_id,project_id,material_key,material_label,quantity,unit,direction,area_id,confidence) VALUES (?,?,?,?,?,?,?,?,?)');
-        materials.forEach(material => insertMaterial.run(updateId,selectedProject,normal(material.material_key||material.key||material.name),normal(material.material_label||material.name),normal(material.quantity),normal(material.unit),normal(material.direction||'mentioned'),material.area_id||null,JSON.stringify(material.confidence||{})));
-        let issue = null;
-        if (issueDrafts.length) {
-          const createdIssues = [];
-          for (const item of issueDrafts) {
-            const created = db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note) VALUES (?,?,?,?,?,?,?,?,?)')
-              .run(selectedProject,normal(item.description),normal(item.area_text||item.area||input.area),'Open',normal(item.owner||item.owner_suggestion),item.priority||'Medium',normal(item.due_date),now(),'');
-            const issueId = Number(created.lastInsertRowid);
-            db.prepare('UPDATE issues SET source_update_id=?,trade=?,blocker_type=?,owner_person_id=? WHERE id=?')
-              .run(updateId,normal(item.trade),normal(item.blocker_type||'other'),item.owner_person_id||null,issueId);
-            db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)')
-              .run(issueId,'created',normal(item.description),updateId,now());
-            createdIssues.push({id:issueId,created:true});
-          }
-          issue = createdIssues[0];
+      try{
+        const result=db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at,transcript_lang,input_mode,reporter_name,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(selectedProject,transcript,normal(input.work),normal(input.area),input.status||'In progress',JSON.stringify(materials),JSON.stringify(attachments),now(),normal(input.transcript_lang),normal(input.input_mode||'typed'),normal(input.reporter_name),clientId||null);
+        const updateId=Number(result.lastInsertRowid);
+        const draftItems=items.length?items:[{activity:normal(input.work)||'Site note',trade:'other',area_id:null,area_text:normal(input.area),status:'unknown',note:transcript,confidence:{}}];
+        const insertItem=db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
+        draftItems.forEach(item=>insertItem.run(updateId,normal(item.activity)||'Site note',normal(item.trade)||'other',item.area_id||null,normal(item.area_text||item.area),normal(item.status||'unknown'),normal(item.note),JSON.stringify(item.confidence||{})));
+        const insertMaterial=db.prepare('INSERT INTO material_logs (update_id,project_id,material_key,material_label,quantity,unit,direction,area_id,confidence) VALUES (?,?,?,?,?,?,?,?,?)');
+        materials.forEach(material=>insertMaterial.run(updateId,selectedProject,normal(material.material_key||material.key||material.name),normal(material.material_label||material.name),normal(material.quantity)||null,normal(material.unit)||null,normal(material.direction||'mentioned'),material.area_id||null,JSON.stringify(material.confidence||{})));
+        const insertLabour=db.prepare('INSERT INTO labour_logs (update_id,project_id,category,count,hours,area_id,area_text,date,direction,confidence) VALUES (?,?,?,?,?,?,?,?,?,?)');
+        labour.forEach(entry=>insertLabour.run(updateId,selectedProject,normal(entry.category||'general labour'),entry.count===''||entry.count==null?null:Number(entry.count),entry.hours===''||entry.hours==null?null:Number(entry.hours),entry.area_id||null,normal(entry.area_text),isoDate(),normal(entry.direction||'present'),JSON.stringify(entry.confidence||{})));
+        const issueIds=[];
+        for(const item of issueDrafts){
+          const issueResult=db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note) VALUES (?,?,?,?,?,?,?,?,?)')
+            .run(selectedProject,normal(item.description),normal(item.area_text||item.area||input.area),'Open',normal(item.owner||item.owner_suggestion),item.priority||'Medium',normal(item.due_date)||null,now(),'');
+          const issueId=Number(issueResult.lastInsertRowid);
+          db.prepare('UPDATE issues SET source_update_id=?,trade=?,blocker_type=?,owner_person_id=?,material_key=? WHERE id=?')
+            .run(updateId,normal(item.trade),normal(item.blocker_type||'other'),item.owner_person_id||null,normal(item.material_key),issueId);
+          db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)')
+            .run(issueId,'created',normal(item.description),updateId,now());
+          issueIds.push(issueId);
         }
-        let resolved = null;
-        if (Number(input.resolve_issue_id)) {
-          const candidate = db.prepare('SELECT * FROM issues WHERE id=? AND project_id=?').get(Number(input.resolve_issue_id),selectedProject);
-          if (!candidate) throw new Error('The selected follow-up no longer exists in this project.');
-          if (candidate.status !== 'Resolved') {
-            db.prepare('UPDATE issues SET status=?, resolution_note=?, resolved_at=?, resolved_by_update_id=? WHERE id=?')
+        const insertTask=db.prepare('INSERT INTO tasks (project_id,update_id,issue_id,title,description,due_date,priority,assigned_to,status,created_at,source) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+        const taskIds=[];
+        for(const task of taskDrafts){
+          const issueId=Number.isInteger(task.issue_index)?(issueIds[task.issue_index]||null):Number(task.issue_id)||null;
+          const inserted=insertTask.run(selectedProject,updateId,issueId,normal(task.title),normal(task.description),normal(task.due_date)||null,task.priority||'Medium',normal(task.assigned_to),task.status||'Open',now(),task.source||'voice_suggestion');
+          taskIds.push(Number(inserted.lastInsertRowid));
+        }
+        for(const milestone of milestones){
+          if(!milestone.stage_key&&!milestone.id)continue;
+          if(milestone.id)db.prepare('UPDATE milestones SET status=?,progress=?,done_at=?,source_update_id=? WHERE id=? AND project_id=?')
+            .run(milestone.status||'done',Number(milestone.progress??100),milestone.status==='done'?now():null,updateId,Number(milestone.id),selectedProject);
+          else db.prepare('UPDATE milestones SET status=?,progress=?,done_at=?,source_update_id=? WHERE stage_key=? AND project_id=?')
+            .run(milestone.status||'done',Number(milestone.progress??100),milestone.status==='done'?now():null,updateId,normal(milestone.stage_key),selectedProject);
+        }
+        let resolved=null;
+        if(Number(input.resolve_issue_id)){
+          const candidate=db.prepare('SELECT * FROM issues WHERE id=? AND project_id=?').get(Number(input.resolve_issue_id),selectedProject);
+          if(!candidate)throw new Error('The selected follow-up no longer exists in this project.');
+          if(candidate.status!=='Resolved'){
+            db.prepare('UPDATE issues SET status=?,resolution_note=?,resolved_at=?,resolved_by_update_id=? WHERE id=?')
               .run('Resolved',normal(input.resolution_note),now(),updateId,candidate.id);
             db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)')
               .run(candidate.id,'resolved',normal(input.resolution_note),updateId,now());
-            resolved = {id:candidate.id};
+            resolved={id:candidate.id};
           }
         }
         db.exec('COMMIT');
-        saved = {id:Number(result.lastInsertRowid),issue,resolved};
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
+        saved={id:updateId,issue:issueIds.length?{id:issueIds[0],created:true}:null,issue_ids:issueIds,task_ids:taskIds,resolved,
+          counts:{items:draftItems.length,materials:materials.length,labour:labour.length,issues:issueIds.length,tasks:taskIds.length,milestones:milestones.length}};
+      }catch(error){db.exec('ROLLBACK');throw error}
       return json(res,201,saved);
+    }
+    const issueDetail=url.pathname.match(/^\/api\/issues\/(\d+)$/);
+    if(req.method==='GET'&&issueDetail){
+      const row=db.prepare('SELECT * FROM issues WHERE id=? AND project_id=?').get(Number(issueDetail[1]),project);
+      return row?json(res,200,getIssue(row)):json(res,404,{error:'Issue not found'});
     }
     if (req.method === 'PATCH' && /^\/api\/issues\/\d+$/.test(url.pathname)) {
       const id=Number(url.pathname.split('/').pop()), input=await parseBody(req), current=db.prepare('SELECT * FROM issues WHERE id=?').get(id);
