@@ -1,8 +1,1 @@
-{
-  "name": "kaamlog-voice",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Voice-first construction progress assistant for India",
-  "scripts": { "start": "node server.js", "test": "node --test" },
-  "engines": { "node": ">=22" }
-}
+{"name":"kaamlog-voice","version":"1.1.0","private":true,"description":"Voice-first construction site memory for India","scripts":{"start":"node server.js","test":"node --test"},"engines":{"node":">=22"}}
