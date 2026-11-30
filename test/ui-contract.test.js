@@ -1,0 +1,18 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const html=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
+const app=fs.readFileSync(path.join(root,'public/app.js'),'utf8');
+test('every static DOM id referenced by the app exists in the HTML',()=>{
+  const refs=[...app.matchAll(/\$\(['"]#([A-Za-z][\w-]*)['"]\)/g)].map(match=>match[1]);
+  const dynamic=new Set(['confirmResolution','resolutionNote']);
+  const missing=[...new Set(refs)].filter(id=>!dynamic.has(id)&&!new RegExp('id=["\\']'+id+'["\\']').test(html));
+  assert.deepEqual(missing,[]);
+});
+test('review form has a manual work-item fallback and no dead control selectors',()=>{
+  assert.match(html,/id="addWorkItem"/);
+  assert.doesNotMatch(app,/#resolveIssueToggle|#resolutionFields|#areaFilter/);
+  assert.doesNotMatch(html,/id="materials"/);
+});
