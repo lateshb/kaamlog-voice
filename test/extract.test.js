@@ -8,4 +8,4 @@ test('extracts worker and finish activities',()=>{const r=extract('Kitchen tiles
 
 test('parses Hindi number words and quantities after a material name',()=>{assert.equal(numberFrom('बीस'),'20');const r=extract('First floor पर बीस cement bags use hue.',{areas});assert.equal(r.materials.length,1);assert.equal(r.materials[0].quantity,'20');});
 test('parses common quantity-first phrasing',()=>{const r=extract('Used 20 bags of cement on first floor.',{areas});assert.equal(r.materials.length,1);assert.equal(r.materials[0].quantity,'20');});
-test('keeps an unclassified spoken report available for manual correction',()=>{const r=extract('Site par aaj kaam hua.',{areas});assert.equal(r.items.length,0);assert.equal(r.materials.length,0);assert.ok(r.summary.includes('No structured work item'));});
+test('keeps an unclassified spoken report visible as an editable site note',()=>{const r=extract('Site par aaj kaam hua.',{areas});assert.equal(r.items.length,1);assert.match(r.items[0].activity,/Site note/);assert.equal(r.items[0].note,'Site par aaj kaam hua.');assert.equal(r.materials.length,0);assert.ok(r.uncertain.some(item=>item.field==='activity'));});
