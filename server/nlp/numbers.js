@@ -23,7 +23,7 @@ function numberFrom(raw) {
 }
 function findQuantityAround(text,index) {
   const before=String(text||'').slice(Math.max(0,index-55),index);
-  const pattern=new RegExp('('+numberWordPattern+'(?:\\s+(?:sau|सौ))?|\\d+(?:\\.\\d+)?(?:\\s*-\\s*\\d+(?:\\.\\d+)?)?)(?:\\s+(?:'+unitWords+'))?\\s*$','iu');
+  const pattern=new RegExp('('+numberWordPattern+'(?:\\s+(?:sau|सौ))?|\\d+(?:\\.\\d+)?(?:\\s*-\\s*\\d+(?:\\.\\d+)?)?)(?:\\s+(?:'+unitWords+')(?:\\s+of)?)?\\s*$','iu');
   const match=before.match(pattern);
   return match?numberFrom(match[1]):'';
 }
