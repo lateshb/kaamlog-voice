@@ -1,8 +1,10 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { extract: extractDraft } = require('./server/nlp/extract');
+const { findMatches } = require('./server/nlp/match');
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -18,7 +20,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS areas (id INTEGER PRIMARY KEY, project_id IN
 CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, phone TEXT, aliases TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS update_items (id INTEGER PRIMARY KEY, update_id INTEGER NOT NULL, activity TEXT NOT NULL, trade TEXT, area_id INTEGER, area_text TEXT, status TEXT NOT NULL, note TEXT, confidence TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS material_logs (id INTEGER PRIMARY KEY, update_id INTEGER NOT NULL, project_id INTEGER NOT NULL, material_key TEXT, material_label TEXT, quantity TEXT, unit TEXT, direction TEXT, area_id INTEGER, confidence TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE IF NOT EXISTS issue_events (id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL, type TEXT NOT NULL, from_value TEXT, to_value TEXT, body TEXT, update_id INTEGER, created_at TEXT NOT NULL);`);
+CREATE TABLE IF NOT EXISTS issue_events (id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL, type TEXT NOT NULL, from_value TEXT, to_value TEXT, body TEXT, update_id INTEGER, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS labour_logs (id INTEGER PRIMARY KEY, update_id INTEGER NOT NULL, project_id INTEGER NOT NULL, category TEXT NOT NULL, count REAL, hours REAL, area_id INTEGER, area_text TEXT, date TEXT NOT NULL, direction TEXT NOT NULL DEFAULT 'present', confidence TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, update_id INTEGER, issue_id INTEGER, title TEXT NOT NULL, description TEXT, due_date TEXT, priority TEXT NOT NULL DEFAULT 'Medium', assigned_to TEXT, status TEXT NOT NULL DEFAULT 'Open', completed_at TEXT, created_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'user');
+CREATE TABLE IF NOT EXISTS milestones (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, area_id INTEGER, stage_key TEXT NOT NULL, label TEXT NOT NULL, weight REAL NOT NULL, status TEXT NOT NULL DEFAULT 'planned', progress REAL NOT NULL DEFAULT 0, done_at TEXT, source_update_id INTEGER, UNIQUE(project_id,stage_key,area_id));
+CREATE TABLE IF NOT EXISTS match_dismissals (project_id INTEGER NOT NULL, transcript_hash TEXT NOT NULL, issue_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(project_id,transcript_hash,issue_id));`);
 
 function ensureColumn(table, column, definition) {
   const existing = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
@@ -37,6 +43,14 @@ ensureColumn('updates', 'transcript_lang', 'TEXT');
 ensureColumn('updates', 'input_mode', 'TEXT');
 ensureColumn('updates', 'reporter_name', 'TEXT');
 ensureColumn('updates', 'client_id', 'TEXT');
+ensureColumn('projects', 'owner_name', 'TEXT');
+ensureColumn('projects', 'start_date', 'TEXT');
+ensureColumn('projects', 'target_date', 'TEXT');
+ensureColumn('projects', 'project_type', "TEXT NOT NULL DEFAULT 'residential'");
+ensureColumn('projects', 'status', "TEXT NOT NULL DEFAULT 'active'");
+ensureColumn('issues', 'material_key', 'TEXT');
+ensureColumn('updates', 'synced_at', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_updates_client_id ON updates(project_id,client_id) WHERE client_id IS NOT NULL');
 
 function seed() {
   const addProject = db.prepare('INSERT INTO projects (id,name,location,progress,areas) VALUES (?,?,?,?,?)');
@@ -109,22 +123,77 @@ function legacyExtract(text, project) {
 }
 
 function getIssue(issue) {
-  return {...issue, comments: db.prepare('SELECT * FROM comments WHERE issue_id=? ORDER BY created_at DESC').all(issue.id)};
+  const source=issue.source_update_id?db.prepare('SELECT id,transcript,work,area,status,created_at,reporter_name,input_mode FROM updates WHERE id=?').get(issue.source_update_id):null;
+  const events=db.prepare('SELECT * FROM issue_events WHERE issue_id=? ORDER BY created_at,id').all(issue.id);
+  return {...issue,comments:db.prepare('SELECT * FROM comments WHERE issue_id=? ORDER BY created_at DESC').all(issue.id),events,source_update:source};
 }
 
-function dashboard(requestedProject) {
-  const id = projectId(requestedProject);
-  const projects = db.prepare('SELECT * FROM projects ORDER BY id').all().map(project => ({...project, areas:parseJSON(project.areas)}));
-  const project = projects.find(item => item.id === id);
+function transcriptHash(value) {
+  const normalized=String(value||'').toLowerCase().normalize('NFKC').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+function isoDate(date=new Date()) {
+  return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+}
+function relativeIso(days,hour=10) {
+  const date=new Date();date.setDate(date.getDate()+days);date.setHours(hour,30,0,0);return date.toISOString();
+}
+function createDefaultMilestones(project) {
+  const rows=project===2?[
+    ['demolition','Demolition and preparation',15],['plumbing_electrical','Plumbing and electrical',20],['waterproofing','Waterproofing',10],['tiling','Tiling and flooring',25],['painting','Painting',15],['fixtures','Fixtures and handover',15]
+  ]:[
+    ['foundation','Excavation and foundation',10],['plinth','Plinth',5],['columns','Columns',8],['slabs','Slabs',12],['brickwork','Brickwork',10],['conduit','Electrical conduit',5],['plumbing','Plumbing rough-in',5],['plaster','Plaster',10],['waterproofing','Waterproofing',3],['flooring','Flooring and tiles',10],['doors','Doors and windows',6],['electrical_finish','Electrical fitting',4],['painting','Painting',8],['finishing','Finishing and cleaning',4]
+  ];
+  const insert=db.prepare('INSERT OR IGNORE INTO milestones (project_id,stage_key,label,weight,status,progress) VALUES (?,?,?,?,?,?)');
+  for(const [key,label,weight] of rows)insert.run(project,key,label,weight,'planned',0);
+}
+function dashboard(requestedProject,role='owner') {
+  const id=projectId(requestedProject);
+  const projects=db.prepare('SELECT * FROM projects ORDER BY id').all().map(project=>({...project,areas:parseJSON(project.areas)}));
+  const project=projects.find(item=>item.id===id);
   const areas=db.prepare('SELECT * FROM areas WHERE project_id=? ORDER BY sort,id').all(id);
   const people=db.prepare('SELECT id,name,role,aliases FROM people WHERE project_id=? ORDER BY name').all(id).map(person=>({...person,aliases:parseJSON(person.aliases)}));
   project.areas=areas.length?areas:project.areas.map((name,index)=>({id:null,name,kind:'room',sort:index}));
-  const updates = db.prepare('SELECT * FROM updates WHERE project_id=? ORDER BY created_at DESC').all(id)
-    .map(update => ({...update, materials:parseJSON(update.materials), attachments:parseJSON(update.attachments), items:db.prepare('SELECT * FROM update_items WHERE update_id=?').all(update.id), material_logs:db.prepare('SELECT * FROM material_logs WHERE update_id=?').all(update.id)}));
-  const issues = db.prepare("SELECT * FROM issues WHERE project_id=? ORDER BY CASE status WHEN 'Open' THEN 0 WHEN 'In progress' THEN 1 ELSE 2 END, created_at DESC").all(id).map(getIssue);
-  return {projects, project, areas:project.areas, people, updates, issues};
+  createDefaultMilestones(id);
+  const updates=db.prepare('SELECT * FROM updates WHERE project_id=? ORDER BY created_at DESC').all(id)
+    .map(update=>({...update,materials:parseJSON(update.materials),attachments:parseJSON(update.attachments),
+      items:db.prepare('SELECT * FROM update_items WHERE update_id=? ORDER BY id').all(update.id),
+      material_logs:db.prepare('SELECT * FROM material_logs WHERE update_id=? ORDER BY id').all(update.id),
+      labour_logs:db.prepare('SELECT * FROM labour_logs WHERE update_id=? ORDER BY id').all(update.id),
+      tasks:db.prepare('SELECT * FROM tasks WHERE update_id=? ORDER BY id').all(update.id)}));
+  const issues=db.prepare("SELECT * FROM issues WHERE project_id=? ORDER BY CASE status WHEN 'Open' THEN 0 WHEN 'In progress' THEN 1 ELSE 2 END, CASE priority WHEN 'High' THEN 0 WHEN 'Medium' THEN 1 ELSE 2 END, created_at DESC").all(id).map(getIssue);
+  const tasks=db.prepare("SELECT * FROM tasks WHERE project_id=? ORDER BY CASE status WHEN 'Open' THEN 0 WHEN 'In progress' THEN 1 ELSE 2 END, COALESCE(due_date,'9999-12-31'),created_at DESC").all(id);
+  const labour=db.prepare('SELECT * FROM labour_logs WHERE project_id=? ORDER BY date DESC,id DESC').all(id);
+  const milestones=db.prepare('SELECT * FROM milestones WHERE project_id=? ORDER BY id').all(id);
+  const totalWeight=milestones.reduce((sum,item)=>sum+Number(item.weight||0),0)||100;
+  const earned=milestones.reduce((sum,item)=>sum+Number(item.weight||0)*(item.status==='done'?1:item.status==='in_progress'?Math.max(0,Math.min(1,Number(item.progress||0)/100)):0),0);
+  const progress=Math.round(earned/totalWeight*100);
+  project.progress=progress;
+  const today=isoDate();
+  const weekStart=new Date();weekStart.setDate(weekStart.getDate()-((weekStart.getDay()+6)%7));weekStart.setHours(0,0,0,0);
+  const weekStartIso=weekStart.toISOString();
+  const openIssues=issues.filter(issue=>issue.status!=='Resolved');
+  const overdueTasks=tasks.filter(task=>task.status!=='Completed'&&task.due_date&&task.due_date<today);
+  const overdueIssues=openIssues.filter(issue=>issue.due_date&&issue.due_date<today);
+  const resolvedThisWeek=issues.filter(issue=>issue.status==='Resolved'&&issue.resolved_at&&issue.resolved_at>=weekStartIso).length;
+  const updatesThisWeek=updates.filter(update=>update.created_at>=weekStartIso).length;
+  const materialTotals={};
+  for(const entry of updates.flatMap(update=>update.material_logs||[])){
+    const key=entry.material_key+'|'+(entry.unit||'not stated');
+    if(!materialTotals[key])materialTotals[key]={material_key:entry.material_key,label:entry.material_label,unit:entry.unit||'',used:0,received:0,short:0,ordered:0,entries:0};
+    const bucket=materialTotals[key];bucket.entries++;
+    const quantity=Number(entry.quantity);
+    if(Number.isFinite(quantity)){
+      if(entry.direction==='used')bucket.used+=quantity;
+      if(entry.direction==='received')bucket.received+=quantity;
+      if(entry.direction==='short'||entry.direction==='required')bucket.short+=quantity;
+      if(entry.direction==='ordered')bucket.ordered+=quantity;
+    }
+  }
+  return{projects,project,areas:project.areas,people,updates,issues,tasks,labour,milestones,
+    summary:{progress,updates_this_week:updatesThisWeek,open_issues:openIssues.length,overdue:overdueTasks.length+overdueIssues.length,resolved_this_week:resolvedThisWeek,latest_update:updates[0]||null},
+    material_totals:Object.values(materialTotals),role:role==='field'?'field':'owner'};
 }
-
 function sendStatic(res, type, file) {
   res.writeHead(200, {'Content-Type':type,'Cache-Control':'no-store, max-age=0'}); fs.createReadStream(path.join(__dirname,'public',file)).pipe(res);
 }
