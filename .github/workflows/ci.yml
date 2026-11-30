@@ -8,7 +8,11 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,7 +27,8 @@ jobs:
           node --check server/nlp/extract.js
           node --check server/nlp/normalize.js
           node --check server/nlp/numbers.js
-      - name: Run extraction tests
+      - name: Run application and extraction tests
         run: npm test
       - name: Build Docker image
+        if: runner.os == 'Linux'
         run: docker build -t kaamlog:ci .
