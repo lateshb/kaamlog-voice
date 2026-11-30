@@ -142,41 +142,75 @@ const server = http.createServer(async (req,res) => {
       return json(res,200,draft);
     }
     if (req.method === 'POST' && url.pathname === '/api/updates') {
-      const input = await parseBody(req); const selectedProject = projectId(input.project_id);
-      if (!normal(input.transcript)) return json(res,400,{error:'A spoken or typed update is required.'});
+      const input = await parseBody(req);
+      const selectedProject = projectId(input.project_id);
+      const transcript = normal(input.transcript);
+      if (!transcript) return json(res,400,{error:'A spoken or typed update is required.'});
+      const items = Array.isArray(input.items) ? input.items.slice(0,30) : [];
+      const materials = Array.isArray(input.materials) ? input.materials.slice(0,50) : [];
+      const issueDrafts = Array.isArray(input.issues) ? input.issues.slice(0,20) : (normal(input.issue?.description) ? [input.issue] : []);
+      if (issueDrafts.some(item => !normal(item.description))) return json(res,400,{error:'Every follow-up needs a description.'});
+      if (Number(input.resolve_issue_id) && !normal(input.resolution_note)) return json(res,400,{error:'Add a resolution note before resolving an issue.'});
       const attachments = Array.isArray(input.attachments) ? input.attachments.filter(item => String(item).startsWith('data:image/')).slice(0,3) : [];
-      const result = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at) VALUES (?,?,?,?,?,?,?,?)').run(selectedProject,normal(input.transcript),normal(input.work),normal(input.area),input.status || 'In progress',JSON.stringify(input.materials || []),JSON.stringify(attachments),now());
-      const updateId=Number(result.lastInsertRowid);
-      const draftItems=Array.isArray(input.items)&&input.items.length?input.items:[{activity:normal(input.work)||'Site work',trade:'other',area_id:null,area_text:normal(input.area),status:String(input.status||'In progress').toLowerCase().replace(' ','_'),note:normal(input.transcript),confidence:{}}];
-      const insertItem=db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
-      draftItems.forEach(item=>insertItem.run(updateId,normal(item.activity),normal(item.trade),item.area_id||null,normal(item.area_text||item.area),String(item.status||'in_progress').toLowerCase().replace(' ','_'),normal(item.note),JSON.stringify(item.confidence||{})));
-      const insertMaterial=db.prepare('INSERT INTO material_logs (update_id,project_id,material_key,material_label,quantity,unit,direction,area_id,confidence) VALUES (?,?,?,?,?,?,?,?,?)');
-      (input.materials||[]).forEach(material=>insertMaterial.run(updateId,selectedProject,normal(material.material_key||material.key||material.name),normal(material.material_label||material.name),normal(material.quantity),normal(material.unit),normal(material.direction||'used'),material.area_id||null,JSON.stringify(material.confidence||{})));
-      let issue = null;
-      const issueDrafts=Array.isArray(input.issues)&&input.issues.length?input.issues:(normal(input.issue?.description)?[input.issue]:[]);
-      if (issueDrafts.length) {
-        const createdIssues=[];
-        for (const item of issueDrafts) {
-        const created = db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note) VALUES (?,?,?,?,?,?,?,?,?)').run(selectedProject,normal(item.description),normal(item.area_text||item.area || input.area),'Open',normal(item.owner),item.priority || 'Medium',normal(item.due_date),now(),'');
-        const issueId=Number(created.lastInsertRowid); db.prepare('UPDATE issues SET source_update_id=?,trade=?,blocker_type=?,owner_person_id=? WHERE id=?').run(updateId,normal(item.trade),normal(item.blocker_type||'other'),item.owner_person_id||null,issueId); db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)').run(issueId,'created',normal(item.description),updateId,now()); createdIssues.push({id:issueId,created:true});
+      let saved;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const result = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at) VALUES (?,?,?,?,?,?,?,?)')
+          .run(selectedProject,transcript,normal(input.work),normal(input.area),input.status || 'In progress',JSON.stringify(materials),JSON.stringify(attachments),now());
+        const updateId = Number(result.lastInsertRowid);
+        const draftItems = items.length ? items : [{activity:normal(input.work)||'Site note',trade:'other',area_id:null,area_text:normal(input.area),status:String(input.status||'In progress').toLowerCase().replace(' ','_'),note:transcript,confidence:{}}];
+        const insertItem = db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
+        draftItems.forEach(item => insertItem.run(updateId,normal(item.activity)||'Site note',normal(item.trade)||'other',item.area_id||null,normal(item.area_text||item.area),String(item.status||'in_progress').toLowerCase().replaceAll(' ','_'),normal(item.note),JSON.stringify(item.confidence||{})));
+        const insertMaterial = db.prepare('INSERT INTO material_logs (update_id,project_id,material_key,material_label,quantity,unit,direction,area_id,confidence) VALUES (?,?,?,?,?,?,?,?,?)');
+        materials.forEach(material => insertMaterial.run(updateId,selectedProject,normal(material.material_key||material.key||material.name),normal(material.material_label||material.name),normal(material.quantity),normal(material.unit),normal(material.direction||'mentioned'),material.area_id||null,JSON.stringify(material.confidence||{})));
+        let issue = null;
+        if (issueDrafts.length) {
+          const createdIssues = [];
+          for (const item of issueDrafts) {
+            const created = db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note) VALUES (?,?,?,?,?,?,?,?,?)')
+              .run(selectedProject,normal(item.description),normal(item.area_text||item.area||input.area),'Open',normal(item.owner||item.owner_suggestion),item.priority||'Medium',normal(item.due_date),now(),'');
+            const issueId = Number(created.lastInsertRowid);
+            db.prepare('UPDATE issues SET source_update_id=?,trade=?,blocker_type=?,owner_person_id=? WHERE id=?')
+              .run(updateId,normal(item.trade),normal(item.blocker_type||'other'),item.owner_person_id||null,issueId);
+            db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)')
+              .run(issueId,'created',normal(item.description),updateId,now());
+            createdIssues.push({id:issueId,created:true});
+          }
+          issue = createdIssues[0];
         }
-        issue=createdIssues[0];
-      }
-      let resolved = null;
-      if (Number(input.resolve_issue_id)) {
-        const candidate = db.prepare('SELECT * FROM issues WHERE id=? AND project_id=?').get(Number(input.resolve_issue_id),selectedProject);
-        if (candidate && candidate.status !== 'Resolved' && normal(input.resolution_note)) {
-          db.prepare('UPDATE issues SET status=?, resolution_note=?, resolved_at=?, resolved_by_update_id=? WHERE id=?').run('Resolved',normal(input.resolution_note),now(),updateId,candidate.id); db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)').run(candidate.id,'resolved',normal(input.resolution_note),updateId,now());
-          resolved = {id:candidate.id};
+        let resolved = null;
+        if (Number(input.resolve_issue_id)) {
+          const candidate = db.prepare('SELECT * FROM issues WHERE id=? AND project_id=?').get(Number(input.resolve_issue_id),selectedProject);
+          if (!candidate) throw new Error('The selected follow-up no longer exists in this project.');
+          if (candidate.status !== 'Resolved') {
+            db.prepare('UPDATE issues SET status=?, resolution_note=?, resolved_at=?, resolved_by_update_id=? WHERE id=?')
+              .run('Resolved',normal(input.resolution_note),now(),updateId,candidate.id);
+            db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)')
+              .run(candidate.id,'resolved',normal(input.resolution_note),updateId,now());
+            resolved = {id:candidate.id};
+          }
         }
+        db.exec('COMMIT');
+        saved = {id:Number(result.lastInsertRowid),issue,resolved};
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
       }
-      return json(res,201,{id:Number(result.lastInsertRowid),issue,resolved});
+      return json(res,201,saved);
     }
     if (req.method === 'PATCH' && /^\/api\/issues\/\d+$/.test(url.pathname)) {
       const id=Number(url.pathname.split('/').pop()), input=await parseBody(req), current=db.prepare('SELECT * FROM issues WHERE id=?').get(id);
       if(!current) return json(res,404,{error:'Issue not found'});
       if (input.status === 'Resolved' && !normal(input.resolution_note) && !normal(current.resolution_note)) return json(res,400,{error:'Add a resolution note before closing this issue.'});
-      db.prepare('UPDATE issues SET status=?, owner=?, priority=?, due_date=?, resolution_note=? WHERE id=?').run(input.status||current.status,input.owner??current.owner,input.priority||current.priority,input.due_date??current.due_date,input.resolution_note??current.resolution_note,id);
+      const nextStatus=input.status||current.status;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('UPDATE issues SET status=?, owner=?, priority=?, due_date=?, resolution_note=?, resolved_at=CASE WHEN ?='Resolved' THEN COALESCE(resolved_at,?) WHEN ?!='Resolved' THEN NULL ELSE resolved_at END WHERE id=?')
+          .run(nextStatus,input.owner??current.owner,input.priority||current.priority,input.due_date??current.due_date,input.resolution_note??current.resolution_note,nextStatus,now(),nextStatus,id);
+        if (nextStatus !== current.status) db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
+          .run(id,nextStatus==='Resolved'?'resolved':'status_changed',current.status,nextStatus,normal(input.resolution_note),now());
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
       return json(res,200,{ok:true});
     }
     if (req.method === 'POST' && /^\/api\/issues\/\d+\/comments$/.test(url.pathname)) {
