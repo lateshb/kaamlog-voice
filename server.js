@@ -325,28 +325,77 @@ const server = http.createServer(async (req,res) => {
       return row?json(res,200,getIssue(row)):json(res,404,{error:'Issue not found'});
     }
     if (req.method === 'PATCH' && /^\/api\/issues\/\d+$/.test(url.pathname)) {
-      const id=Number(url.pathname.split('/').pop()), input=await parseBody(req), current=db.prepare('SELECT * FROM issues WHERE id=?').get(id);
-      if(!current) return json(res,404,{error:'Issue not found'});
-      if (input.status === 'Resolved' && !normal(input.resolution_note) && !normal(current.resolution_note)) return json(res,400,{error:'Add a resolution note before closing this issue.'});
-      const nextStatus=input.status||current.status;
-      const resolvedAt=nextStatus==='Resolved'?(current.resolved_at||now()):null;
-      const resolvedBy=nextStatus==='Resolved'?current.resolved_by_update_id:null;
+      const id=Number(url.pathname.split('/').pop()),input=await parseBody(req),current=db.prepare('SELECT * FROM issues WHERE id=? AND project_id=?').get(id,project);
+      if(!current)return json(res,404,{error:'Issue not found in this project.'});
+      const allowedStatus=['Open','In progress','Resolved'];
+      const allowedPriority=['Low','Medium','High'];
+      if(input.status&&!allowedStatus.includes(input.status))return json(res,400,{error:'Invalid issue status.'});
+      if(input.priority&&!allowedPriority.includes(input.priority))return json(res,400,{error:'Invalid priority.'});
+      if(input.status==='Resolved'&&!normal(input.resolution_note)&&!normal(current.resolution_note))return json(res,400,{error:'Add a resolution note before closing this issue.'});
+      const next={
+        status:input.status||current.status,
+        owner:input.owner??current.owner,
+        priority:input.priority||current.priority,
+        due_date:input.due_date??current.due_date,
+        resolution_note:input.resolution_note??current.resolution_note
+      };
+      const resolvedAt=next.status==='Resolved'?(current.resolved_at||now()):null;
+      const resolvedBy=next.status==='Resolved'?current.resolved_by_update_id:null;
       db.exec('BEGIN IMMEDIATE');
-      try {
-        db.prepare('UPDATE issues SET status=?, owner=?, priority=?, due_date=?, resolution_note=?, resolved_at=?, resolved_by_update_id=? WHERE id=?')
-          .run(nextStatus,input.owner??current.owner,input.priority||current.priority,input.due_date??current.due_date,input.resolution_note??current.resolution_note,resolvedAt,resolvedBy,id);
-        if (nextStatus !== current.status) db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
-          .run(id,nextStatus==='Resolved'?'resolved':'status_changed',current.status,nextStatus,normal(input.resolution_note),now());
+      try{
+        db.prepare('UPDATE issues SET status=?,owner=?,priority=?,due_date=?,resolution_note=?,resolved_at=?,resolved_by_update_id=? WHERE id=?')
+          .run(next.status,next.owner,next.priority,next.due_date,next.resolution_note,resolvedAt,resolvedBy,id);
+        const events=[];
+        if(next.status!==current.status)events.push({type:next.status==='Resolved'?'resolved':current.status==='Resolved'?'reopened':'status_changed',from:current.status,to:next.status,body:normal(input.resolution_note)});
+        if(next.owner!==current.owner)events.push({type:'assigned',from:current.owner,to:next.owner,body:'Assignee updated'});
+        if(next.priority!==current.priority)events.push({type:'priority_changed',from:current.priority,to:next.priority,body:'Priority updated'});
+        if(next.due_date!==current.due_date)events.push({type:'due_changed',from:current.due_date,to:next.due_date,body:'Follow-up date updated'});
+        const log=db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)');
+        events.forEach(event=>log.run(id,event.type,event.from||'',event.to||'',event.body||'',now()));
         db.exec('COMMIT');
-      } catch (error) { db.exec('ROLLBACK'); throw error; }
-      return json(res,200,{ok:true});
+      }catch(error){db.exec('ROLLBACK');throw error}
+      return json(res,200,{ok:true,issue:getIssue(db.prepare('SELECT * FROM issues WHERE id=?').get(id))});
     }
     if (req.method === 'POST' && /^\/api\/issues\/\d+\/comments$/.test(url.pathname)) {
-      const id=Number(url.pathname.split('/')[3]), input=await parseBody(req); if(!normal(input.body)) return json(res,400,{error:'Comment cannot be empty.'});
-      if(!db.prepare('SELECT id FROM issues WHERE id=?').get(id)) return json(res,404,{error:'Issue not found'});
-      db.prepare('INSERT INTO comments (issue_id,body,created_at) VALUES (?,?,?)').run(id,normal(input.body),now()); return json(res,201,{ok:true});
+      const id=Number(url.pathname.split('/')[3]),input=await parseBody(req),issue=db.prepare('SELECT id FROM issues WHERE id=? AND project_id=?').get(id,project);
+      const body=normal(input.body);
+      if(!issue)return json(res,404,{error:'Issue not found in this project.'});
+      if(!body)return json(res,400,{error:'Comment cannot be empty.'});
+      if(body.length>1000)return json(res,413,{error:'Comments must be 1,000 characters or fewer.'});
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        db.prepare('INSERT INTO comments (issue_id,body,created_at) VALUES (?,?,?)').run(id,body,now());
+        db.prepare('INSERT INTO issue_events (issue_id,type,body,created_at) VALUES (?,?,?,?)').run(id,'comment',body,now());
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error}
+      return json(res,201,{ok:true});
     }
-    if (req.method === 'GET' && url.pathname === '/api/ask') {
+    if(req.method==='PATCH'&&/^\/api\/tasks\/\d+$/.test(url.pathname)){
+      const id=Number(url.pathname.split('/').pop()),input=await parseBody(req),current=db.prepare('SELECT * FROM tasks WHERE id=? AND project_id=?').get(id,project);
+      if(!current)return json(res,404,{error:'Task not found in this project.'});
+      const status=input.status||current.status;
+      if(!['Open','In progress','Completed','Cancelled'].includes(status))return json(res,400,{error:'Invalid task status.'});
+      db.prepare('UPDATE tasks SET title=?,description=?,due_date=?,priority=?,assigned_to=?,status=?,completed_at=? WHERE id=?')
+        .run(normal(input.title??current.title),normal(input.description??current.description),input.due_date??current.due_date,input.priority||current.priority,input.assigned_to??current.assigned_to,status,status==='Completed'?(current.completed_at||now()):null,id);
+      return json(res,200,db.prepare('SELECT * FROM tasks WHERE id=?').get(id));
+    }
+    if(req.method==='PATCH'&&/^\/api\/milestones\/\d+$/.test(url.pathname)){
+      const id=Number(url.pathname.split('/').pop()),input=await parseBody(req),current=db.prepare('SELECT * FROM milestones WHERE id=? AND project_id=?').get(id,project);
+      if(!current)return json(res,404,{error:'Milestone not found in this project.'});
+      const status=input.status||current.status,progress=Number(input.progress??(status==='done'?100:current.progress));
+      if(!['planned','in_progress','done'].includes(status)||!Number.isFinite(progress)||progress<0||progress>100)return json(res,400,{error:'Invalid milestone status or progress.'});
+      db.prepare('UPDATE milestones SET status=?,progress=?,done_at=? WHERE id=?')
+        .run(status,progress,status==='done'?(current.done_at||now()):null,id);
+      return json(res,200,db.prepare('SELECT * FROM milestones WHERE id=?').get(id));
+    }
+    if(req.method==='POST'&&url.pathname==='/api/people'){
+      const input=await parseBody(req),name=normal(input.name),role=normal(input.role);
+      if(!name||!role)return json(res,400,{error:'Name and role are required.'});
+      const result=db.prepare('INSERT INTO people (project_id,name,role,phone,aliases) VALUES (?,?,?,?,?)')
+        .run(project,name,role,normal(input.phone)||null,JSON.stringify(Array.isArray(input.aliases)?input.aliases:[]));
+      return json(res,201,{id:Number(result.lastInsertRowid),name,role});
+    }
+        if (req.method === 'GET' && url.pathname === '/api/ask') {
       const question=normal(url.searchParams.get('q')).toLowerCase();
       const data=dashboard(project);
       const areaMatch=data.areas.find(area=>question.includes(String(area.name||'').toLowerCase()));
