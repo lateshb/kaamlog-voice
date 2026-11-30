@@ -28,7 +28,9 @@ const ACTIVITIES = [
   ['plumbing','Plumbing','plumbing',['plumbing','plumbing work','pipeline','pipe fitting','bathroom fitting','nal fitting','plumber']], ['waterproofing','Waterproofing','finishing',['waterproofing']],
   ['tiling','Tiling','finishing',['tiling','tile work','tiles work','tile fitting','tiles fitting','tile lagana','tiles lagana','flooring','tiles','farsh']], ['pop','POP / false ceiling','finishing',['pop','false ceiling','ceiling work']],
   ['painting','Painting','finishing',['painting','painting work','paint work','wall painting','putty','putty work','whitewash','white wash','paint','rang']], ['doors','Doors and windows','finishing',['door','door fitting','window','window fitting','chaukhat','plywood']],
-  ['labour','Labour','labour',['labour','labour work','mazdoor','mistri','worker','workers','helper']],\n  ['lift_repair','Lift / elevator repair','maintenance',['lift repair','lift maintenance','lift not working','elevator repair','elevator maintenance','elevator','lift']],\n  ['electrician_visit','Electrician visit','electrical',['electrician visit','electrician is coming','electrician will come','electrician coming','electrician','electrician aayega','bijli wala']]
+  ['labour','Labour','labour',['labour','labour work','mazdoor','mistri','worker','workers','helper']],
+  ['lift_repair','Lift / elevator repair','maintenance',['lift repair','lift maintenance','lift not working','elevator repair','elevator maintenance','elevator','lift']],
+  ['electrician_visit','Electrician visit','electrical',['electrician visit','electrician is coming','electrician will come','electrician coming','electrician','electrician aayega','bijli wala']]
 ].map(([key,label,trade,synonyms]) => ({key,label,trade,synonyms}));
 
 const STATUS = {
@@ -39,6 +41,8 @@ const STATUS = {
 };
 
 const BLOCKERS = [
+  ['equipment',['lift','elevator','machine not working','equipment failure','breakdown','motor not working']],
+  ['service',['electrician','technician','electrician visit','service visit']],
   ['material',['nahi aaya','not arrived','short','kam pad','khatam','pipe','cement','tile','sariya','delivery']],
   ['labour',['mistri nahi','labour kam','mazdoor','helper']], ['payment',['payment','paisa','advance']],
   ['approval',['approval','permission','naksha','drawing','inspection']], ['weather',['baarish','rain']],
