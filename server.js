@@ -138,7 +138,7 @@ const server = http.createServer(async (req,res) => {
     if (req.method === 'POST' && url.pathname === '/api/extract') {
       const input = await parseBody(req); const data=dashboard(projectId(input.project_id));
       const draft=extractDraft(input.transcript,{areas:data.areas,people:data.people,now:new Date()});
-      draft.matches=findFollowUps(data.project.id,draft.items[0]?.area_text||'',input.transcript);
+      draft.matches=findFollowUps(data.project.id,draft.items.map(item=>item.area_text).filter(Boolean).join(' '),input.transcript);
       return json(res,200,draft);
     }
     if (req.method === 'POST' && url.pathname === '/api/updates') {
