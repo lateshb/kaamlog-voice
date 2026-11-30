@@ -58,11 +58,12 @@ async function syncQueue() {
 }
 
 function renderAreas(project) {
-  const options = project.areas.map(area => `<option>${esc(area)}</option>`).join('');
+  const names = project.areas.map(area => area.name || area);
+  const options = names.map(area => `<option>${esc(area)}</option>`).join('');
   $('#area').innerHTML = `<option value="">Select area or floor</option>${options}`;
   const savedArea = $('#activeArea').value || localStorage.getItem('kaamlog-active-area') || '';
   $('#activeArea').innerHTML = `<option value="">All areas</option>${options}`;
-  if (project.areas.includes(savedArea)) $('#activeArea').value = savedArea;
+  if (names.includes(savedArea)) $('#activeArea').value = savedArea;
 }
 
 function render(data) {
@@ -154,16 +155,18 @@ async function analyse() {
   try {
     current = await api('/api/extract', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({project_id:projectId(), transcript:$('#transcript').value})});
     $('#reviewTranscript').value = current.transcript;
-    $('#work').value = current.work;
-    const extractedArea = [...$('#area').options].find(option => option.value.toLowerCase() === current.area.toLowerCase())?.value;
+    const first = current.items?.[0] || {activity:'Site work',area_text:'',status:'in_progress'};
+    $('#work').value = first.activity;
+    const extractedArea = [...$('#area').options].find(option => option.value.toLowerCase() === String(first.area_text || '').toLowerCase())?.value;
     $('#area').value = extractedArea || $('#activeArea').value || '';
-    $('#status').value = current.status;
-    $('#materials').value = current.materials.map(item => `${item.quantity} ${item.name}`).join(', ');
-    $('#issueBox').hidden = !current.issue;
-    $('#issueDescription').value = current.issue?.description || '';
+    $('#status').value = ({completed:'Completed',pending:'Pending',blocked:'Pending',in_progress:'In progress'})[first.status] || 'In progress';
+    $('#materials').value = current.materials.map(item => `${item.quantity} ${item.material_label || item.name}`).join(', ');
+    const firstIssue=current.issues?.[0];
+    $('#issueBox').hidden = !firstIssue;
+    $('#issueDescription').value = firstIssue?.description || '';
     const uncertain = current.uncertain || [];
     $('#uncertain').hidden = !uncertain.length;
-    $('#uncertain').textContent = uncertain.length ? `Please check: ${uncertain.join(' and ')} were not clearly heard.` : '';
+    $('#uncertain').textContent = uncertain.length ? `Please check: ${uncertain.map(item=>item.question||item).join(' ')}` : '';
     selectedMatch = current.matches?.[0];
     $('#matchBox').hidden = !selectedMatch;
     if (selectedMatch) $('#matchText').textContent = `Possible match: “${selectedMatch.description}” (${selectedMatch.status}). KaamLog will not close it unless you tick the confirmation below.`;
@@ -189,6 +192,11 @@ async function saveUpdate() {
     resolve_issue_id: wantsResolve ? selectedMatch?.id : null,
     resolution_note: wantsResolve ? $('#resolutionNote').value : ''
   };
+  if (current?.items?.length) {
+    payload.items=current.items.map((item,index)=>index===0?{...item,activity:$('#work').value,area_text:$('#area').value,status:$('#status').value.toLowerCase().replace(' ','_'),note:$('#reviewTranscript').value}:item);
+    payload.materials=current.materials;
+    payload.issues=(current.issues||[]).map((item,index)=>index===0?{...item,description:$('#issueDescription').value,area_text:$('#area').value,owner:$('#issueOwner').value,priority:$('#issuePriority').value,due_date:$('#issueDate').value}:item);
+  }
   if (wantsResolve && !payload.resolution_note.trim()) return toast('Add a resolution note before closing the issue.');
   if (!navigator.onLine) { queueUpdate(payload); $('#review').hidden=true; resetCapture(); return toast('Offline: the confirmed update is saved on this device.'); }
   try {

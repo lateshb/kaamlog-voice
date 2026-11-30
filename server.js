@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
+const { extract: extractDraft } = require('./server/nlp/extract');
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -13,6 +14,11 @@ CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS updates (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, transcript TEXT NOT NULL, work TEXT, area TEXT, status TEXT, materials TEXT NOT NULL DEFAULT '[]', attachments TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS issues (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, description TEXT NOT NULL, area TEXT, status TEXT NOT NULL DEFAULT 'Open', owner TEXT, priority TEXT NOT NULL DEFAULT 'Medium', due_date TEXT, created_at TEXT NOT NULL, resolution_note TEXT);
 CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL);`);
+db.exec(`CREATE TABLE IF NOT EXISTS areas (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'room', sort INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, phone TEXT, aliases TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS update_items (id INTEGER PRIMARY KEY, update_id INTEGER NOT NULL, activity TEXT NOT NULL, trade TEXT, area_id INTEGER, area_text TEXT, status TEXT NOT NULL, note TEXT, confidence TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS material_logs (id INTEGER PRIMARY KEY, update_id INTEGER NOT NULL, project_id INTEGER NOT NULL, material_key TEXT, material_label TEXT, quantity TEXT, unit TEXT, direction TEXT, area_id INTEGER, confidence TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS issue_events (id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL, type TEXT NOT NULL, from_value TEXT, to_value TEXT, body TEXT, update_id INTEGER, created_at TEXT NOT NULL);`);
 
 function ensureColumn(table, column, definition) {
   const existing = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
@@ -21,12 +27,27 @@ function ensureColumn(table, column, definition) {
 ensureColumn('projects', 'areas', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('updates', 'attachments', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('issues', 'priority', "TEXT NOT NULL DEFAULT 'Medium'");
+ensureColumn('issues', 'source_update_id', 'INTEGER');
+ensureColumn('issues', 'trade', 'TEXT');
+ensureColumn('issues', 'blocker_type', 'TEXT');
+ensureColumn('issues', 'owner_person_id', 'INTEGER');
+ensureColumn('issues', 'resolved_at', 'TEXT');
+ensureColumn('issues', 'resolved_by_update_id', 'INTEGER');
+ensureColumn('updates', 'transcript_lang', 'TEXT');
+ensureColumn('updates', 'input_mode', 'TEXT');
+ensureColumn('updates', 'reporter_name', 'TEXT');
+ensureColumn('updates', 'client_id', 'TEXT');
 
 function seed() {
   const addProject = db.prepare('INSERT INTO projects (id,name,location,progress,areas) VALUES (?,?,?,?,?)');
   if (!db.prepare('SELECT id FROM projects WHERE id=1').get()) addProject.run(1, 'Sharma Residence', 'Indore, Madhya Pradesh', 62, JSON.stringify(['Ground floor', 'First floor', 'Bathroom 2', 'Terrace']));
   if (!db.prepare('SELECT id FROM projects WHERE id=2').get()) addProject.run(2, 'Mehta Renovation', 'Bhopal, Madhya Pradesh', 35, JSON.stringify(['Kitchen', 'Living room', 'Terrace']));
   if (JSON.parse(db.prepare('SELECT areas FROM projects WHERE id=1').get().areas || '[]').length === 0) db.prepare('UPDATE projects SET areas=? WHERE id=1').run(JSON.stringify(['Ground floor', 'First floor', 'Bathroom 2', 'Terrace']));
+  const addArea=db.prepare('INSERT INTO areas (project_id,name,kind,sort) VALUES (?,?,?,?)');
+  if (!db.prepare('SELECT id FROM areas WHERE project_id=1').get()) ['Ground floor','First floor','Bathroom 1','Bathroom 2','Kitchen','Terrace','Staircase'].forEach((name,index)=>addArea.run(1,name,name.includes('floor')?'floor':'room',index));
+  if (!db.prepare('SELECT id FROM areas WHERE project_id=2').get()) ['Kitchen','Bathroom 1','Living room','Terrace'].forEach((name,index)=>addArea.run(2,name,'room',index));
+  const addPerson=db.prepare('INSERT INTO people (project_id,name,role,aliases) VALUES (?,?,?,?)');
+  if (!db.prepare('SELECT id FROM people WHERE project_id=1').get()) [['Ramesh','supervisor'],['Sanjay','electrician'],['Imran','plumber'],['Gupta Traders','supplier'],['Mr. Sharma','owner']].forEach(([name,role])=>addPerson.run(1,name,role,JSON.stringify([name.toLowerCase(),`${name} bhai`.toLowerCase()])));
   const addUpdate = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at) VALUES (?,?,?,?,?,?,?,?)');
   if (!db.prepare('SELECT id FROM updates WHERE project_id=1').get()) {
     addUpdate.run(1, 'Ground floor masonry completed. 350 red bricks used.', 'Ground-floor masonry', 'Ground floor', 'Completed', JSON.stringify([{name:'Red bricks',quantity:'350'}]), '[]', '2026-11-28T10:30:00.000Z');
@@ -71,7 +92,7 @@ function findFollowUps(project, area, transcript) {
     .sort((a,b) => b.score-a.score).slice(0,3);
 }
 
-function extract(text, project) {
+function legacyExtract(text, project) {
   const transcript = normal(text);
   const area = (transcript.match(/(?:first|second|ground) floor|bathroom\s*\d+|kitchen|terrace|living room|site/iu) || [])[0] || '';
   const materialMatches = [...transcript.matchAll(/(\d+(?:\.\d+)?)\s*(bags?\s+(?:of\s+)?cement|cement\s*bags?|bricks?|kg|pipes?|tiles?)/giu)];
@@ -95,10 +116,13 @@ function dashboard(requestedProject) {
   const id = projectId(requestedProject);
   const projects = db.prepare('SELECT * FROM projects ORDER BY id').all().map(project => ({...project, areas:parseJSON(project.areas)}));
   const project = projects.find(item => item.id === id);
+  const areas=db.prepare('SELECT * FROM areas WHERE project_id=? ORDER BY sort,id').all(id);
+  const people=db.prepare('SELECT id,name,role,aliases FROM people WHERE project_id=? ORDER BY name').all(id).map(person=>({...person,aliases:parseJSON(person.aliases)}));
+  project.areas=areas.length?areas:project.areas.map((name,index)=>({id:null,name,kind:'room',sort:index}));
   const updates = db.prepare('SELECT * FROM updates WHERE project_id=? ORDER BY created_at DESC').all(id)
-    .map(update => ({...update, materials:parseJSON(update.materials), attachments:parseJSON(update.attachments)}));
+    .map(update => ({...update, materials:parseJSON(update.materials), attachments:parseJSON(update.attachments), items:db.prepare('SELECT * FROM update_items WHERE update_id=?').all(update.id), material_logs:db.prepare('SELECT * FROM material_logs WHERE update_id=?').all(update.id)}));
   const issues = db.prepare("SELECT * FROM issues WHERE project_id=? ORDER BY CASE status WHEN 'Open' THEN 0 WHEN 'In progress' THEN 1 ELSE 2 END, created_at DESC").all(id).map(getIssue);
-  return {projects, project, updates, issues};
+  return {projects, project, areas:project.areas, people, updates, issues};
 }
 
 function sendStatic(res, type, file) {
@@ -112,23 +136,37 @@ const server = http.createServer(async (req,res) => {
     if (req.method === 'GET' && url.pathname === '/api/dashboard') return json(res,200,dashboard(project));
     if (req.method === 'GET' && url.pathname === '/api/projects') return json(res,200,dashboard(project).projects);
     if (req.method === 'POST' && url.pathname === '/api/extract') {
-      const input = await parseBody(req); return json(res,200,extract(input.transcript, projectId(input.project_id)));
+      const input = await parseBody(req); const data=dashboard(projectId(input.project_id));
+      const draft=extractDraft(input.transcript,{areas:data.areas,people:data.people,now:new Date()});
+      draft.matches=findFollowUps(data.project.id,draft.items[0]?.area_text||'',input.transcript);
+      return json(res,200,draft);
     }
     if (req.method === 'POST' && url.pathname === '/api/updates') {
       const input = await parseBody(req); const selectedProject = projectId(input.project_id);
       if (!normal(input.transcript)) return json(res,400,{error:'A spoken or typed update is required.'});
       const attachments = Array.isArray(input.attachments) ? input.attachments.filter(item => String(item).startsWith('data:image/')).slice(0,3) : [];
       const result = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at) VALUES (?,?,?,?,?,?,?,?)').run(selectedProject,normal(input.transcript),normal(input.work),normal(input.area),input.status || 'In progress',JSON.stringify(input.materials || []),JSON.stringify(attachments),now());
+      const updateId=Number(result.lastInsertRowid);
+      const draftItems=Array.isArray(input.items)&&input.items.length?input.items:[{activity:normal(input.work)||'Site work',trade:'other',area_id:null,area_text:normal(input.area),status:String(input.status||'In progress').toLowerCase().replace(' ','_'),note:normal(input.transcript),confidence:{}}];
+      const insertItem=db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
+      draftItems.forEach(item=>insertItem.run(updateId,normal(item.activity),normal(item.trade),item.area_id||null,normal(item.area_text||item.area),String(item.status||'in_progress').toLowerCase().replace(' ','_'),normal(item.note),JSON.stringify(item.confidence||{})));
+      const insertMaterial=db.prepare('INSERT INTO material_logs (update_id,project_id,material_key,material_label,quantity,unit,direction,area_id,confidence) VALUES (?,?,?,?,?,?,?,?,?)');
+      (input.materials||[]).forEach(material=>insertMaterial.run(updateId,selectedProject,normal(material.material_key||material.key||material.name),normal(material.material_label||material.name),normal(material.quantity),normal(material.unit),normal(material.direction||'used'),material.area_id||null,JSON.stringify(material.confidence||{})));
       let issue = null;
-      if (normal(input.issue?.description)) {
-        const created = db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note) VALUES (?,?,?,?,?,?,?,?,?)').run(selectedProject,normal(input.issue.description),normal(input.issue.area || input.area),'Open',normal(input.issue.owner),input.issue.priority || 'Medium',normal(input.issue.due_date),now(),'');
-        issue = {id:Number(created.lastInsertRowid), created:true};
+      const issueDrafts=Array.isArray(input.issues)&&input.issues.length?input.issues:(normal(input.issue?.description)?[input.issue]:[]);
+      if (issueDrafts.length) {
+        const createdIssues=[];
+        for (const item of issueDrafts) {
+        const created = db.prepare('INSERT INTO issues (project_id,description,area,status,owner,priority,due_date,created_at,resolution_note) VALUES (?,?,?,?,?,?,?,?,?)').run(selectedProject,normal(item.description),normal(item.area_text||item.area || input.area),'Open',normal(item.owner),item.priority || 'Medium',normal(item.due_date),now(),'');
+        const issueId=Number(created.lastInsertRowid); db.prepare('UPDATE issues SET source_update_id=?,trade=?,blocker_type=?,owner_person_id=? WHERE id=?').run(updateId,normal(item.trade),normal(item.blocker_type||'other'),item.owner_person_id||null,issueId); db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)').run(issueId,'created',normal(item.description),updateId,now()); createdIssues.push({id:issueId,created:true});
+        }
+        issue=createdIssues[0];
       }
       let resolved = null;
       if (Number(input.resolve_issue_id)) {
         const candidate = db.prepare('SELECT * FROM issues WHERE id=? AND project_id=?').get(Number(input.resolve_issue_id),selectedProject);
         if (candidate && candidate.status !== 'Resolved' && normal(input.resolution_note)) {
-          db.prepare('UPDATE issues SET status=?, resolution_note=? WHERE id=?').run('Resolved',normal(input.resolution_note),candidate.id);
+          db.prepare('UPDATE issues SET status=?, resolution_note=?, resolved_at=?, resolved_by_update_id=? WHERE id=?').run('Resolved',normal(input.resolution_note),now(),updateId,candidate.id); db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)').run(candidate.id,'resolved',normal(input.resolution_note),updateId,now());
           resolved = {id:candidate.id};
         }
       }
