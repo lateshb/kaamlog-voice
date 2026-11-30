@@ -16,3 +16,8 @@ test('review form has a manual work-item fallback and no dead control selectors'
   assert.doesNotMatch(app,/#resolveIssueToggle|#resolutionFields|#areaFilter/);
   assert.doesNotMatch(html,/id="materials"/);
 });
+
+test('review panel is populated with the captured transcript before save',()=>{
+  assert.match(app,/\$\('#reviewTranscript'\)\.value=draft\.transcript/);
+  assert.match(app,/draft\.transcript=transcript;\$\('#reviewTranscript'\)\.value=transcript/);
+});
