@@ -20,15 +20,15 @@ const MATERIALS = [
 ].map(([key,label,unit,synonyms]) => ({key,label,unit,synonyms}));
 
 const ACTIVITIES = [
-  ['excavation','Excavation','civil',['excavation','khudai']], ['foundation','Foundation','civil',['foundation','footing','pcc']],
-  ['column','Columns','civil',['column','pillar','khamba']], ['slab','Slab casting','civil',['slab','casting','lenter','lintel','chhat dhalai','स्लैब']],
-  ['shuttering','Shuttering','civil',['shuttering','centring']], ['curing','Curing','civil',['curing','tarai']],
-  ['brickwork','Brickwork','civil',['brickwork','masonry','chinai','ईंट']], ['plaster','Plaster','finishing',['plaster','palastar']],
-  ['electrical','Electrical','electrical',['electrical','wiring','switch','mcb']], ['conduit','Electrical conduit','electrical',['conduit']],
-  ['plumbing','Plumbing','plumbing',['plumbing','pipeline','nal fitting','pipe fitting']], ['waterproofing','Waterproofing','finishing',['waterproofing']],
-  ['tiling','Tiling','finishing',['tiling','tile lagana','flooring','tiles']], ['pop','POP / false ceiling','finishing',['pop','false ceiling']],
-  ['painting','Painting','finishing',['painting','putty','paint','rang']], ['doors','Doors and windows','finishing',['door','window','chaukhat','plywood']],
-  ['labour','Labour','labour',['labour','mazdoor','mistri']]
+  ['excavation','Excavation','civil',['excavation','khudai','digging','earthwork']], ['foundation','Foundation','civil',['foundation','foundation work','footing','footing casting','pcc','plinth']],
+  ['column','Columns','civil',['column','columns','column work','pillar','khamba']], ['slab','Slab casting','civil',['slab','slab casting','casting','dhalai','lenter','lintel','chhat dhalai','roof slab','स्लैब']],
+  ['shuttering','Shuttering','civil',['shuttering','centring','centering','formwork']], ['curing','Curing','civil',['curing','tarai','paani dena','पानी देना']],
+  ['brickwork','Brickwork','civil',['brickwork','brick work','brick wall','brick masonry','masonry','chinai','eent ka kaam','int ka kaam','ईंट']], ['plaster','Plaster','finishing',['plaster','plaster work','palastar','wall plaster']],
+  ['electrical','Electrical','electrical',['electrical','electrical work','wiring','wire fitting','switch','mcb']], ['conduit','Electrical conduit','electrical',['conduit']],
+  ['plumbing','Plumbing','plumbing',['plumbing','plumbing work','pipeline','pipe fitting','bathroom fitting','nal fitting','plumber']], ['waterproofing','Waterproofing','finishing',['waterproofing']],
+  ['tiling','Tiling','finishing',['tiling','tile work','tiles work','tile fitting','tiles fitting','tile lagana','tiles lagana','flooring','tiles','farsh']], ['pop','POP / false ceiling','finishing',['pop','false ceiling','ceiling work']],
+  ['painting','Painting','finishing',['painting','painting work','paint work','wall painting','putty','putty work','whitewash','white wash','paint','rang']], ['doors','Doors and windows','finishing',['door','door fitting','window','window fitting','chaukhat','plywood']],
+  ['labour','Labour','labour',['labour','labour work','mazdoor','mistri','worker','workers','helper']]
 ].map(([key,label,trade,synonyms]) => ({key,label,trade,synonyms}));
 
 const STATUS = {
