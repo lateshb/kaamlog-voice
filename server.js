@@ -88,7 +88,7 @@ function findFollowUps(project, area, transcript) {
   const words = issueWords(`${area} ${transcript}`);
   return db.prepare("SELECT id,description,area,status,owner,priority FROM issues WHERE project_id=? AND status != 'Resolved'").all(project)
     .map(issue => ({...issue, score: issueWords(`${issue.area} ${issue.description}`).filter(word => words.includes(word)).length}))
-    .filter(issue => issue.score > 0 || (area && issue.area.toLowerCase() === area.toLowerCase()))
+    .filter(issue => issue.score > 0 || (area && String(issue.area || '').toLowerCase() === area.toLowerCase()))
     .sort((a,b) => b.score-a.score).slice(0,3);
 }
 
@@ -221,10 +221,35 @@ const server = http.createServer(async (req,res) => {
       db.prepare('INSERT INTO comments (issue_id,body,created_at) VALUES (?,?,?)').run(id,normal(input.body),now()); return json(res,201,{ok:true});
     }
     if (req.method === 'GET' && url.pathname === '/api/ask') {
-      const question=normal(url.searchParams.get('q')).toLowerCase(), data=dashboard(project); let answer='Ask about pending work, completed work, materials, or open issues.'; let sources=data.updates.slice(0,3);
-      if(/pending|open|issue|resolve/.test(question)) { const open=data.issues.filter(item=>item.status!=='Resolved'); answer=open.length?`${open.length} unresolved item${open.length>1?'s':''}: ${open.map(item=>item.description).join(' ')}`:'No unresolved issues right now.'; sources=data.updates.filter(item=>item.status==='Pending').slice(0,3); }
-      else if(/week|complete|completed|progress/.test(question)) { const done=data.updates.filter(item=>item.status==='Completed'); answer=done.length?`Completed work: ${done.map(item=>item.work).join('; ')}.`:'No completed updates recorded.'; sources=done.slice(0,3); }
-      else if(/material|cement|brick|tile/.test(question)) { const used=data.updates.flatMap(item=>item.materials); answer=used.length?`Recorded materials: ${used.map(item=>`${item.quantity} ${item.name}`).join(', ')}.`:'No material use recorded.'; sources=data.updates.filter(item=>item.materials.length).slice(0,3); }
+      const question=normal(url.searchParams.get('q')).toLowerCase();
+      const data=dashboard(project);
+      const areaMatch=data.areas.find(area=>question.includes(String(area.name||'').toLowerCase()));
+      const inArea=record=>!areaMatch||record.area===areaMatch.name||(record.items||[]).some(item=>item.area_text===areaMatch.name);
+      const scopedUpdates=data.updates.filter(inArea);
+      let answer='Ask about pending work, completed work, materials, or a named area. Answers are based only on saved site records.';
+      let sources=scopedUpdates.slice(0,3);
+      if(/pending|open|issue|resolve|baaki|bacha|atka|ruk|dikkat|problem|not done|what remains/.test(question)) {
+        const open=data.issues.filter(item=>item.status!=='Resolved'&&(!areaMatch||String(item.area||'').toLowerCase()===areaMatch.name.toLowerCase()));
+        answer=open.length?`${open.length} unresolved item${open.length>1?'s':''}: ${open.map(item=>`${item.description} (${item.area||'area not stated'})`).join('; ')}`:'No unresolved issues are recorded'+(areaMatch?' for '+areaMatch.name:'')+'.';
+        sources=scopedUpdates.filter(update=>open.some(issue=>issue.source_update_id===update.id)||update.status==='Pending').slice(0,3);
+      } else if(/complete|completed|done|finished|ho gaya|pura|poora|khatam/.test(question)) {
+        const done=scopedUpdates.filter(update=>update.status==='Completed'||(update.items||[]).some(item=>item.status==='completed'));
+        const work=done.flatMap(update=>(update.items||[]).filter(item=>item.status==='completed').map(item=>item.activity)).filter(Boolean);
+        answer=done.length?`Completed work: ${[...new Set(work.length?work:done.map(item=>item.work))].join('; ')}.`:'No completed work is recorded'+(areaMatch?' for '+areaMatch.name:'')+'.';
+        sources=done.slice(0,3);
+      } else if(/material|cement|brick|tile|sariya|steel|pipe|sand|ret|gitti|aggregate|inventory/.test(question)) {
+        const records=scopedUpdates.flatMap(update=>{
+          const logs=update.material_logs||[];
+          return logs.length?logs.map(material=>({material_label:material.material_label||material.material_key,quantity:material.quantity,unit:material.unit,direction:material.direction,update})):
+            (update.materials||[]).map(material=>({material_label:material.material_label||material.name,quantity:material.quantity,unit:material.unit,direction:material.direction||'recorded',update}));
+        });
+        answer=records.length?'Recorded material entries: '+records.map(item=>`${item.quantity||'Quantity not stated'} ${item.unit||''} ${item.material_label} (${item.direction})`).join('; ')+'.':'No material transactions are recorded'+(areaMatch?' for '+areaMatch.name:'')+'.';
+        sources=[...new Map(records.map(item=>[item.update.id,item.update])).values()].slice(0,3);
+      } else {
+        const recent=scopedUpdates.slice(0,5);
+        answer=recent.length?'Recent recorded work: '+recent.map(update=>`${update.work||'Site update'} — ${update.status||'Recorded'}${update.area?' ('+update.area+')':''}`).join('; ')+'.':'No saved updates'+(areaMatch?' for '+areaMatch.name:'')+'.';
+        sources=recent.slice(0,3);
+      }
       return json(res,200,{answer,sources:sources.map(item=>({id:item.id,created_at:item.created_at,transcript:item.transcript}))});
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return sendStatic(res,'text/html','index.html');
