@@ -203,10 +203,12 @@ const server = http.createServer(async (req,res) => {
       if(!current) return json(res,404,{error:'Issue not found'});
       if (input.status === 'Resolved' && !normal(input.resolution_note) && !normal(current.resolution_note)) return json(res,400,{error:'Add a resolution note before closing this issue.'});
       const nextStatus=input.status||current.status;
+      const resolvedAt=nextStatus==='Resolved'?(current.resolved_at||now()):null;
+      const resolvedBy=nextStatus==='Resolved'?current.resolved_by_update_id:null;
       db.exec('BEGIN IMMEDIATE');
       try {
-        db.prepare('UPDATE issues SET status=?, owner=?, priority=?, due_date=?, resolution_note=?, resolved_at=CASE WHEN ?='Resolved' THEN COALESCE(resolved_at,?) WHEN ?!='Resolved' THEN NULL ELSE resolved_at END WHERE id=?')
-          .run(nextStatus,input.owner??current.owner,input.priority||current.priority,input.due_date??current.due_date,input.resolution_note??current.resolution_note,nextStatus,now(),nextStatus,id);
+        db.prepare('UPDATE issues SET status=?, owner=?, priority=?, due_date=?, resolution_note=?, resolved_at=?, resolved_by_update_id=? WHERE id=?')
+          .run(nextStatus,input.owner??current.owner,input.priority||current.priority,input.due_date??current.due_date,input.resolution_note??current.resolution_note,resolvedAt,resolvedBy,id);
         if (nextStatus !== current.status) db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
           .run(id,nextStatus==='Resolved'?'resolved':'status_changed',current.status,nextStatus,normal(input.resolution_note),now());
         db.exec('COMMIT');
