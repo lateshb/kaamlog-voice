@@ -126,7 +126,7 @@ function dashboard(requestedProject) {
 }
 
 function sendStatic(res, type, file) {
-  res.writeHead(200, {'Content-Type':type}); fs.createReadStream(path.join(__dirname,'public',file)).pipe(res);
+  res.writeHead(200, {'Content-Type':type,'Cache-Control':'no-store, max-age=0'}); fs.createReadStream(path.join(__dirname,'public',file)).pipe(res);
 }
 
 const server = http.createServer(async (req,res) => {
