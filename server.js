@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS issue_events (id INTEGER PRIMARY KEY, issue_id INTEGE
 CREATE TABLE IF NOT EXISTS labour_logs (id INTEGER PRIMARY KEY, update_id INTEGER NOT NULL, project_id INTEGER NOT NULL, category TEXT NOT NULL, count REAL, hours REAL, area_id INTEGER, area_text TEXT, date TEXT NOT NULL, direction TEXT NOT NULL DEFAULT 'present', confidence TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, update_id INTEGER, issue_id INTEGER, title TEXT NOT NULL, description TEXT, due_date TEXT, priority TEXT NOT NULL DEFAULT 'Medium', assigned_to TEXT, status TEXT NOT NULL DEFAULT 'Open', completed_at TEXT, created_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'user');
 CREATE TABLE IF NOT EXISTS milestones (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, area_id INTEGER, stage_key TEXT NOT NULL, label TEXT NOT NULL, weight REAL NOT NULL, status TEXT NOT NULL DEFAULT 'planned', progress REAL NOT NULL DEFAULT 0, done_at TEXT, source_update_id INTEGER, UNIQUE(project_id,stage_key,area_id));
-CREATE TABLE IF NOT EXISTS match_dismissals (project_id INTEGER NOT NULL, transcript_hash TEXT NOT NULL, issue_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(project_id,transcript_hash,issue_id));`);
+CREATE TABLE IF NOT EXISTS match_dismissals (project_id INTEGER NOT NULL, transcript_hash TEXT NOT NULL, issue_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(project_id,transcript_hash,issue_id));
+CREATE TABLE IF NOT EXISTS voice_recordings (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, client_id TEXT NOT NULL, mime_type TEXT NOT NULL, duration_seconds REAL, transcript TEXT, audio_data_url TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(project_id,client_id));`);
 
 function ensureColumn(table, column, definition) {
   const existing = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
@@ -50,6 +51,7 @@ ensureColumn('projects', 'project_type', "TEXT NOT NULL DEFAULT 'residential'");
 ensureColumn('projects', 'status', "TEXT NOT NULL DEFAULT 'active'");
 ensureColumn('issues', 'material_key', 'TEXT');
 ensureColumn('updates', 'synced_at', 'TEXT');
+ensureColumn('updates', 'audio_recording_id', 'INTEGER');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_updates_client_id ON updates(project_id,client_id) WHERE client_id IS NOT NULL');
 
 function seed(){
@@ -216,6 +218,7 @@ function dashboard(requestedProject,role='owner') {
   const updates=db.prepare('SELECT * FROM updates WHERE project_id=? ORDER BY created_at DESC').all(id)
     .map(update=>({...update,materials:parseJSON(update.materials),attachments:parseJSON(update.attachments),
       items:db.prepare('SELECT * FROM update_items WHERE update_id=? ORDER BY id').all(update.id),
+      recording:update.audio_recording_id?db.prepare('SELECT id,mime_type,duration_seconds,created_at FROM voice_recordings WHERE id=? AND project_id=?').get(update.audio_recording_id,id):null,
       material_logs:db.prepare('SELECT * FROM material_logs WHERE update_id=? ORDER BY id').all(update.id),
       labour_logs:db.prepare('SELECT * FROM labour_logs WHERE update_id=? ORDER BY id').all(update.id),
       tasks:db.prepare('SELECT * FROM tasks WHERE update_id=? ORDER BY id').all(update.id)}));
@@ -299,6 +302,22 @@ const server = http.createServer(async (req,res) => {
       draft.transcript=transcript;
       return json(res,200,draft);
     }
+    if(req.method==='POST'&&url.pathname==='/api/recordings'){
+      const input=await parseBody(req),selectedProject=projectId(input.project_id);
+      const clientId=normal(input.client_id),dataUrl=String(input.audio_data_url||'');
+      if(!clientId||!dataUrl.startsWith('data:audio/'))return json(res,400,{error:'A recording ID and audio file are required.'});
+      if(dataUrl.length>5_500_000)return json(res,413,{error:'Audio recording exceeds the 4 MB limit.'});
+      const previous=db.prepare('SELECT id FROM voice_recordings WHERE project_id=? AND client_id=?').get(selectedProject,clientId);
+      if(previous)return json(res,200,{id:previous.id,duplicate:true});
+      const result=db.prepare('INSERT INTO voice_recordings (project_id,client_id,mime_type,duration_seconds,transcript,audio_data_url,created_at) VALUES (?,?,?,?,?,?,?)')
+        .run(selectedProject,clientId,normal(input.mime_type||'audio/webm'),Number(input.duration_seconds)||null,normal(input.transcript),dataUrl,now());
+      return json(res,201,{id:Number(result.lastInsertRowid),client_id:clientId,saved:'server'});
+    }
+    const recordingAudio=url.pathname.match(/^\/api\/recordings\/(\d+)\/audio$/);
+    if(req.method==='GET'&&recordingAudio){
+      const recording=db.prepare('SELECT id,mime_type,audio_data_url,created_at FROM voice_recordings WHERE id=? AND project_id=?').get(Number(recordingAudio[1]),project);
+      return recording?json(res,200,{id:recording.id,mime_type:recording.mime_type,audio_data_url:recording.audio_data_url,created_at:recording.created_at}):json(res,404,{error:'Recording not found.'});
+    }
     if(req.method==='POST'&&url.pathname==='/api/matches/dismiss'){
       const input=await parseBody(req),selectedProject=projectId(input.project_id),issueId=Number(input.issue_id),hash=transcriptHash(input.transcript);
       const issue=db.prepare('SELECT id FROM issues WHERE id=? AND project_id=?').get(issueId,selectedProject);
@@ -330,8 +349,8 @@ const server = http.createServer(async (req,res) => {
       let saved;
       db.exec('BEGIN IMMEDIATE');
       try{
-        const result=db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at,transcript_lang,input_mode,reporter_name,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-          .run(selectedProject,transcript,normal(input.work),normal(input.area),input.status||'In progress',JSON.stringify(materials),JSON.stringify(attachments),now(),normal(input.transcript_lang),normal(input.input_mode||'typed'),normal(input.reporter_name),clientId||null);
+        const result=db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at,transcript_lang,input_mode,reporter_name,client_id,audio_recording_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(selectedProject,transcript,normal(input.work),normal(input.area),input.status||'In progress',JSON.stringify(materials),JSON.stringify(attachments),now(),normal(input.transcript_lang),normal(input.input_mode||'typed'),normal(input.reporter_name),clientId||null,Number(input.recording_id)||null);
         const updateId=Number(result.lastInsertRowid);
         const draftItems=items.length?items:[{activity:normal(input.work)||'Site note',trade:'other',area_id:null,area_text:normal(input.area),status:'unknown',note:transcript,confidence:{}}];
         const insertItem=db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
