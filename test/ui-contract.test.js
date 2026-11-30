@@ -21,3 +21,11 @@ test('review panel is populated with the captured transcript before save',()=>{
   assert.match(app,/\$\('#reviewTranscript'\)\.value=draft\.transcript/);
   assert.match(app,/draft\.transcript=transcript;\$\('#reviewTranscript'\)\.value=transcript/);
 });
+
+test('successful save clears area filters and exposes the new journal entry',()=>{
+  assert.match(app,/load\(\{clearAreaFilter:true\}\)/);
+  assert.match(app,/localStorage\.removeItem\('kaamlog-active-area'\)/);
+  assert.match(app,/data-update-id=/);
+  assert.match(app,/\[data-update-id=/);
+  assert.match(app,/Update saved and shown in the project journal/);
+});
