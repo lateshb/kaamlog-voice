@@ -1,14 +1,7 @@
-const devanagariDigits = {'०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'};
-const fixes = [
-  ['फर्स्ट फ्लोर','first floor'],['पहली मंजिल','first floor'],['सेकंड फ्लोर','second floor'],['ग्राउंड फ्लोर','ground floor'],
-  ['स्लैब','slab'],['कास्टिंग','casting'],['पूरा हुआ','complete'],['बीस','bees'],['बोरी','bori'],['सीमेंट','cement'],['लगी','used'],
-  ['दो','do'],['ट्रॉली','trolley'],['रेत','sand'],['पाइप','pipes'],['नहीं आए','not arrived'],['प्लंबिंग','plumbing'],['शुरू','started'],
-  ['मजदूर','labour'],['बारिश','rain'],['ईंट','bricks'],['सरिया','sariya'],['किचन','kitchen'],['बाथरूम','bathroom']
+const devanagariDigits={'०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'};
+const replacements=[
+ ['पहली मंजिल','first floor'],['दूसरी मंजिल','second floor'],['ग्राउंड फ्लोर','ground floor'],['पहला फ्लोर','first floor'],['दूसरा फ्लोर','second floor'],['बाथरूम','bathroom'],['रसोई','kitchen'],['किचन','kitchen'],['छत','terrace'],['मंजिल','floor'],
+ ['स्लैब','slab'],['ढलाई','casting'],['शटरिंग','shuttering'],['सेंट्रिंग','centring'],['ईंट','brick'],['ईंटें','bricks'],['सीमेंट','cement'],['रेत','sand'],['बालू','sand'],['गिट्टी','aggregate'],['सरिया','sariya'],['लोहे का','steel'],['पाइप','pipe'],['पाइपलाइन','pipeline'],['नल','tap'],['प्लंबिंग','plumbing'],['बिजली','electrical'],['तार','wire'],['कंड्यूट','conduit'],['टाइल','tile'],['टाइल्स','tiles'],['प्लास्टर','plaster'],['पेंट','paint'],['पुट्टी','putty'],['मजदूर','labour'],['मिस्त्री','mistri'],['कारीगर','worker'],['पूरा हो गया','completed'],['पूरा हुआ','completed'],['हो गया','completed'],['हो गई','completed'],['चल रहा है','in progress'],['काम चल रहा','in progress'],['बाकी है','pending'],['रुका हुआ','blocked'],['नहीं आया','not arrived'],['नहीं आए','not arrived'],['कल','tomorrow'],['परसों','day after tomorrow'],['आज','today']
 ];
-function normalize(input) {
-  let text = String(input || '').trim().toLowerCase();
-  text = text.replace(/[०-९]/g, char => devanagariDigits[char]);
-  for (const [from,to] of fixes) text = text.replaceAll(from,to);
-  return text.replace(/slap/g,'slab').replace(/lantern/g,'lenter').replace(/cement back/g,'cement bag').replace(/curling/g,'curing').replace(/shattering/g,'shuttering').replace(/\s+/g,' ').trim();
-}
-module.exports = {normalize};
+function normalize(input){let text=String(input||'').trim().toLowerCase().replace(/[०-९]/g,c=>devanagariDigits[c]);for(const [from,to] of replacements)text=text.replaceAll(from,to);return text.replace(/\s+/g,' ').trim()}
+module.exports={normalize};
