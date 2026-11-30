@@ -19,10 +19,17 @@ function render(data){dashboard=data;const p=data.project;$('#projectName').text
  const open=data.issues.filter(i=>i.status!=='Resolved').length;const resolved=data.issues.length-open;const materialCount=data.updates.reduce((n,u)=>n+(u.material_logs?.length||u.materials?.length||0),0);
  $('#stats').innerHTML=`<article><strong>${data.updates.length}</strong><span>site updates</span></article><article><strong>${open}</strong><span>open follow-ups</span></article><article><strong>${resolved}</strong><span>resolved</span></article><article><strong>${materialCount}</strong><span>material records</span></article>`;
  $('#issues').innerHTML=data.issues.length?data.issues.map(i=>`<article class="item issue-item"><div><span class="pill ${i.status.toLowerCase().replaceAll(' ','-')}">${esc(i.status)}</span><span class="priority ${esc(i.priority.toLowerCase())}">${esc(i.priority)}</span><h3>${esc(i.description)}</h3><p>${esc(i.area||'Area not specified')} · ${i.owner?'Owner: '+esc(i.owner):'Owner not assigned'} ${i.due_date?'· Follow-up '+esc(i.due_date):''}</p></div><button class="secondary issue-open" data-id="${i.id}">Manage</button></article>`).join(''):'<p class="muted">No follow-ups recorded.</p>';
- const filter=$('#activeArea').value;const updates=data.updates.filter(u=>!filter||u.area===filter||(u.items||[]).some(x=>x.area_text===filter));$('#updates').innerHTML=updates.length?updates.map(u=>`<article class="item"><div><div><span class="pill ${String(u.status||'').toLowerCase().replaceAll(' ','-')}">${esc(u.status||'Recorded')}</span><small> · ${fmt(u.created_at)}</small></div><h3>${esc(u.work||'Site update')}</h3><p>${esc(u.area||'Area not specified')}</p><blockquote>“${esc(u.transcript)}”</blockquote>${(u.items||[]).length?'<ul class="record-items">'+u.items.map(x=>`<li>${esc(x.activity)} — ${esc(x.status.replaceAll('_',' '))}${x.area_text?' · '+esc(x.area_text):''}</li>`).join('')+'</ul>':''}${(u.material_logs||[]).length?'<small>Materials: '+u.material_logs.map(m=>`${esc(m.quantity||'Qty not stated')} ${esc(m.unit||'')} ${esc(m.material_label||m.material_key)} (${esc(m.direction||'recorded')})`).join('; ')+'</small>':''}${(u.attachments||[]).length?'<div class="saved-photos">'+u.attachments.map(src=>`<img src="${src}" alt="Site evidence">`).join('')+'</div>':''}</div></article>`).join(''):'<p class="muted">No updates for this area yet.</p>';
+ const filter=$('#activeArea').value;const updates=data.updates.filter(u=>!filter||u.area===filter||(u.items||[]).some(x=>x.area_text===filter));$('#updates').innerHTML=updates.length?updates.map(u=>`<article class="item update-card" data-update-id="${u.id}"><div><div><span class="pill ${String(u.status||'').toLowerCase().replaceAll(' ','-')}">${esc(u.status||'Recorded')}</span><small> · ${fmt(u.created_at)}</small></div><h3>${esc(u.work||'Site update')}</h3><p>${esc(u.area||'Area not specified')}</p><blockquote>“${esc(u.transcript)}”</blockquote>${(u.items||[]).length?'<ul class="record-items">'+u.items.map(x=>`<li>${esc(x.activity)} — ${esc(x.status.replaceAll('_',' '))}${x.area_text?' · '+esc(x.area_text):''}</li>`).join('')+'</ul>':''}${(u.material_logs||[]).length?'<small>Materials: '+u.material_logs.map(m=>`${esc(m.quantity||'Qty not stated')} ${esc(m.unit||'')} ${esc(m.material_label||m.material_key)} (${esc(m.direction||'recorded')})`).join('; ')+'</small>':''}${(u.attachments||[]).length?'<div class="saved-photos">'+u.attachments.map(src=>`<img src="${src}" alt="Site evidence">`).join('')+'</div>':''}</div></article>`).join(''):'<p class="muted">No updates for this area yet.</p>';
  $$('.issue-open').forEach(b=>b.addEventListener('click',()=>openIssue(Number(b.dataset.id))));
 }
-async function load(){try{render(await api(`/api/dashboard?project=${pid()}`));}catch(e){toast('Could not load project: '+e.message);}}
+async function load(options={}) {
+  try {
+    const data=await api('/api/dashboard?project='+pid());
+    if(options.clearAreaFilter){ $('#activeArea').value=''; localStorage.removeItem('kaamlog-active-area'); }
+    render(data);
+    return data;
+  } catch(e) { toast('Could not load project: '+e.message); return null; }
+}
 function resetCapture(){photos=[];$('#photoPreview').innerHTML='';$('#photos').value='';$('#photoState').textContent='Optional site photos';$('#transcript').value='';$('#transcript').hidden=true;$('#analyse').disabled=true;$('#replay').hidden=true;$('#retry').hidden=true;if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;$('#voiceState').textContent='Tap the microphone or type a site update.';$('#mic').classList.remove('recording')}
 function showTranscript(value){$('#transcript').hidden=false;$('#transcript').value=value;$('#analyse').disabled=!value.trim();if(value.trim())$('#voiceState').textContent='Transcript captured. Review the words, then structure the update.';}
 function stopRecording(){try{recognition?.stop()}catch{};if(mediaRecorder?.state==='recording')mediaRecorder.stop();$('#stop').hidden=true;}
@@ -53,7 +60,40 @@ function readReview(){const items=$$('#reviewItems .review-item').map(card=>{con
 async function analyse(){const transcript=$('#transcript').value.trim();if(!transcript)return toast('Record or type an update first.');const button=$('#analyse');setBusy(button,true,'Structuring…');try{draft=await api('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:pid(),transcript})});draft.transcript=transcript;$('#reviewTranscript').value=transcript;renderReview()}catch(e){toast('Could not structure update: '+e.message)}finally{setBusy(button,false)}}
 function payloadForSave(){const values=readReview();if($('#confirmResolution')?.checked){const id=Number($('input[name="matchIssue"]:checked')?.value);if(!id)return {error:'Select the issue you intend to resolve.'};if(!$('#resolutionNote').value.trim())return {error:'Add a resolution note before resolving an issue.'};return {payload:{project_id:pid(),transcript:$('#reviewTranscript').value,items:values.items,materials:values.materials,issues:values.issues,attachments:photos.map(p=>p.data),resolve_issue_id:id,resolution_note:$('#resolutionNote').value.trim(),work:values.items.map(i=>i.activity).join('; '),area:values.items.map(i=>i.area_text).filter(Boolean).join(', '),status:values.items.length&&values.items.every(i=>i.status==='completed')?'Completed':'In progress'}}}
  return {payload:{project_id:pid(),transcript:$('#reviewTranscript').value,items:values.items,materials:values.materials,issues:values.issues,attachments:photos.map(p=>p.data),work:values.items.map(i=>i.activity).join('; '),area:values.items.map(i=>i.area_text).filter(Boolean).join(', '),status:values.items.length&&values.items.every(i=>i.status==='completed')?'Completed':values.items.some(i=>i.status==='blocked'||i.status==='pending')?'Pending':'In progress'}}}
-async function saveUpdate(){if(!draft)return toast('Review an update before saving.');const result=payloadForSave();if(result.error)return toast(result.error);const button=$('#save');setBusy(button,true,'Saving…');try{const saved=await api('/api/updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result.payload)});$('#review').hidden=true;resetCapture();draft=null;await load();$('#savedBanner').hidden=false;$('#savedBanner').textContent=`Saved to ${dashboard.project.name}. ${saved.issue?'Follow-up created. ':''}${saved.resolved?'Issue marked resolved.':''}`;toast('Update saved and project refreshed.')}catch(e){if(!navigator.onLine){const q=queueRead();q.push(result.payload);queueWrite(q);$('#review').hidden=true;draft=null;resetCapture();toast('Offline: update safely queued on this device.')}else toast('Save failed: '+e.message)}finally{setBusy(button,false)}}
+async function saveUpdate(){
+  if(!draft)return toast('Review an update before saving.');
+  const result=payloadForSave();
+  if(result.error)return toast(result.error);
+  const button=$('#save');
+  setBusy(button,true,'Saving…');
+  try {
+    const saved=await api('/api/updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result.payload)});
+    $('#review').hidden=true;
+    resetCapture();
+    draft=null;
+    // Clear an old area filter so it cannot hide the newly saved record.
+    const refreshed=await load({clearAreaFilter:true});
+    const savedId=Number(saved.id);
+    const visible=refreshed?.updates?.some(update=>Number(update.id)===savedId);
+    if(!visible){
+      $('#savedBanner').hidden=false;
+      $('#savedBanner').textContent='Saved successfully, but the journal could not verify the new record. Refresh the project to check it.';
+      toast('Saved, but journal refresh could not confirm the record.');
+      return;
+    }
+    $('#savedBanner').hidden=false;
+    $('#savedBanner').textContent='Saved to '+dashboard.project.name+'. '+(saved.issue?'Follow-up created. ':'')+(saved.resolved?'Issue marked resolved.':'');
+    const card=$('[data-update-id="'+savedId+'"]');
+    if(card){ card.classList.add('just-saved'); card.scrollIntoView({behavior:'smooth',block:'center'}); }
+    toast('Update saved and shown in the project journal.');
+  } catch(e) {
+    if(!navigator.onLine){
+      const q=queueRead(); q.push(result.payload); queueWrite(q);
+      $('#review').hidden=true; draft=null; resetCapture();
+      toast('Offline: update safely queued on this device.');
+    } else { toast('Save failed: '+e.message); }
+  } finally { setBusy(button,false); }
+}
 function openIssue(id){selectedIssue=dashboard.issues.find(x=>x.id===id);if(!selectedIssue)return;$('#dialogTitle').textContent=selectedIssue.description;$('#dialogMeta').textContent=`${selectedIssue.area||'Area not specified'} · Created ${fmt(selectedIssue.created_at)}`;$('#dialogStatus').value=selectedIssue.status;$('#dialogOwner').value=selectedIssue.owner||'';$('#dialogPriority').value=selectedIssue.priority||'Medium';$('#dialogDue').value=selectedIssue.due_date||'';$('#dialogResolution').value=selectedIssue.resolution_note||'';$('#comments').innerHTML=(selectedIssue.comments||[]).map(c=>`<p>${fmt(c.created_at)} · ${esc(c.body)}</p>`).join('')||'<p class="muted">No comments yet.</p>';$('#issueDialog').showModal()}
 async function updateIssue(){if(!selectedIssue)return;const input={status:$('#dialogStatus').value,owner:$('#dialogOwner').value,priority:$('#dialogPriority').value,due_date:$('#dialogDue').value,resolution_note:$('#dialogResolution').value};if(input.status==='Resolved'&&!input.resolution_note.trim())return toast('A resolution note is required.');try{await api(`/api/issues/${selectedIssue.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});$('#issueDialog').close();await load();toast('Issue updated.')}catch(e){toast(e.message)}}
 async function addComment(){const body=$('#commentBody').value.trim();if(!body||!selectedIssue)return;try{await api(`/api/issues/${selectedIssue.id}/comments`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body})});$('#commentBody').value='';await load();openIssue(selectedIssue.id)}catch(e){toast(e.message)}}
