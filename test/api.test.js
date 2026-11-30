@@ -25,9 +25,39 @@ test.before(async()=>{
   }
   throw new Error('Server did not become ready: '+output);
 });
-test.after(()=>{
-  if(child&&!child.killed)child.kill('SIGTERM');
-  if(tempDir)fs.rmSync(tempDir,{recursive:true,force:true});
+async function stopServer(processHandle) {
+  if (!processHandle || processHandle.exitCode !== null) return;
+
+  let timeoutHandle;
+  const exited = new Promise(resolve => processHandle.once('exit', resolve));
+  processHandle.kill('SIGTERM');
+
+  await Promise.race([
+    exited,
+    new Promise(resolve => { timeoutHandle = setTimeout(resolve, 5000); })
+  ]);
+  clearTimeout(timeoutHandle);
+
+  if (processHandle.exitCode === null) {
+    const forcedExit = new Promise(resolve => processHandle.once('exit', resolve));
+    processHandle.kill('SIGKILL');
+    await forcedExit;
+  }
+}
+
+test.after(async()=>{
+  await stopServer(child);
+
+  // SQLite owns the database, WAL and SHM files until its process exits.
+  // Wait for Windows file handles to be released before deleting the folder.
+  if (tempDir) {
+    await fs.promises.rm(tempDir,{
+      recursive:true,
+      force:true,
+      maxRetries:10,
+      retryDelay:150
+    });
+  }
 });
 
 test('voice report saves every activity, material, and follow-up to SQLite; issue can be resolved',async()=>{
