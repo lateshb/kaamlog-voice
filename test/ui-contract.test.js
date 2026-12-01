@@ -29,3 +29,21 @@ test('successful save clears area filters and exposes the new journal entry',()=
   assert.match(app,/\[data-update-id=/);
   assert.match(app,/Update saved and shown in the project journal/);
 });
+
+test('owner mode and issue history have visible interface targets',()=>{
+  for(const id of ['roleHint','ownerOverview','ownerMetrics','ownerAlerts','voiceCard','comments']) assert.ok(html.includes('id="'+id+'"'),id+' must exist');
+  assert.match(app,/function applyRole\(\)/);
+  assert.match(app,/function renderOwnerOverview\(data\)/);
+  assert.match(app,/timeline-item/);
+});
+test('voice capture records a temporary replayable clip where supported',()=>{
+  assert.match(app,/new MediaRecorder\(mediaStream\)/);
+  assert.match(app,/URL\.createObjectURL\(blob\)/);
+  assert.match(app,/recorder\.ondataavailable/);
+  assert.match(app,/function stopRecording\(\)/);
+});
+test('save payloads carry a stable client id for idempotent offline retries',()=>{
+  assert.match(app,/draft\.client_id/);
+  assert.equal((app.match(/client_id:clientId/g)||[]).length,2);
+  assert.match(app,/function syncQueue\(\)/);
+});

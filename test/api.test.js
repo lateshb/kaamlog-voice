@@ -73,13 +73,24 @@ test('voice report saves every activity, material, and follow-up to SQLite; issu
   const savedResponse=await fetch(base+'/api/updates',{
     method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
-      project_id:1,transcript,items:extracted.items,materials:extracted.materials,
+      project_id:1,client_id:'api-idempotency-test-001',transcript,items:extracted.items,materials:extracted.materials,
       issues:extracted.issues,work:extracted.summary,area:'First floor, Bathroom 2',status:'Pending'
     })
   });
   assert.equal(savedResponse.status,201);
   const saved=await savedResponse.json();
   assert.ok(saved.issue?.id);
+  const duplicateResponse=await fetch(base+'/api/updates',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      project_id:1,client_id:'api-idempotency-test-001',transcript,items:extracted.items,materials:extracted.materials,
+      issues:extracted.issues,work:extracted.summary,area:'First floor, Bathroom 2',status:'Pending'
+    })
+  });
+  assert.equal(duplicateResponse.status,200);
+  const duplicate=await duplicateResponse.json();
+  assert.equal(duplicate.id,saved.id);
+  assert.equal(duplicate.duplicate,true);
   const after=await fetch(base+'/api/dashboard?project=1').then(r=>r.json());
   const record=after.updates.find(update=>update.id===saved.id);
   assert.ok(record);
@@ -88,13 +99,28 @@ test('voice report saves every activity, material, and follow-up to SQLite; issu
   const createdIssue=after.issues.find(issue=>issue.id===saved.issue.id);
   assert.equal(createdIssue.status,'Open');
   assert.equal(createdIssue.area,'Bathroom 2');
+  assert.ok(createdIssue.events.some(event=>event.type==='created'));
   const answer=await fetch(base+'/api/ask?project=1&q='+encodeURIComponent('What is pending in Bathroom 2?')).then(r=>r.json());
   assert.match(answer.answer,/CPVC pipes|plumbing/i);
   const resolved=await fetch(base+'/api/issues/'+saved.issue.id,{
     method:'PATCH',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({status:'Resolved',resolution_note:'Pipes arrived; plumbing resumed.'})
+    body:JSON.stringify({status:'Resolved',owner:'Ramesh',priority:'Low',due_date:'2026-12-03',resolution_note:'Pipes arrived; plumbing resumed.'})
   });
   assert.equal(resolved.status,200);
   const afterResolve=await fetch(base+'/api/dashboard?project=1').then(r=>r.json());
-  assert.equal(afterResolve.issues.find(issue=>issue.id===saved.issue.id).status,'Resolved');
+  const resolvedIssue=afterResolve.issues.find(issue=>issue.id===saved.issue.id);
+  assert.equal(resolvedIssue.status,'Resolved');
+  assert.ok(resolvedIssue.events.some(event=>event.type==='resolved'));
+  assert.ok(resolvedIssue.events.some(event=>event.type==='assigned'));
+  assert.ok(resolvedIssue.events.some(event=>event.type==='priority_changed'&&event.from_value==='High'&&event.to_value==='Low'));
+  assert.ok(resolvedIssue.events.some(event=>event.type==='due_date_changed'));
+
+  const weeklyUpdate=await fetch(base+'/api/updates',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({project_id:1,client_id:'weekly-completion-test-001',transcript:'Kitchen painting completed today.',work:'Kitchen painting',area:'Kitchen',status:'Completed',items:[{activity:'Painting',trade:'finishing',area_text:'Kitchen',status:'completed'}]})
+  });
+  assert.equal(weeklyUpdate.status,201);
+  const weeklyAnswer=await fetch(base+'/api/ask?project=1&q='+encodeURIComponent('What was completed this week?')).then(r=>r.json());
+  assert.match(weeklyAnswer.answer,/Kitchen painting|Painting/);
+  assert.ok(weeklyAnswer.sources.some(source=>source.transcript==='Kitchen painting completed today.'));
 });

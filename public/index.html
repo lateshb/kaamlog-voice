@@ -9,37 +9,30 @@
 <header><div><p class="eyebrow">KAAMLOG · SITE MEMORY</p><h1 id="projectName">Your project</h1><p id="projectLocation" class="muted"></p></div>
 <div class="top-controls"><select id="projectSelect" aria-label="Project"></select><select id="activeArea" aria-label="Filter area"><option value="">All areas</option></select><select id="role" aria-label="Role"><option value="field">Field contributor</option><option value="owner">Project owner</option></select><select id="language" aria-label="Speech language"><option value="hi-IN">Hindi / Hinglish</option><option value="en-IN">English (India)</option></select></div></header>
 <section class="sync-bar"><span id="syncDot"></span><span id="syncState">Connecting…</span><button id="syncNow" class="secondary" hidden>Sync now</button></section>
-<section class="progress"><div><span>Project progress (weighted milestones)</span><strong id="progress">—</strong></div><div class="bar"><i id="progressBar"></i></div><p id="latestUpdate" class="progress-note">Loading latest site update…</p></section>
-<section class="owner-panel" id="ownerPanel">
- <div class="owner-grid">
-  <article class="owner-card"><p class="eyebrow">THIS WEEK</p><strong id="weeklyUpdates">0</strong><span>site updates</span></article>
-  <article class="owner-card"><p class="eyebrow">OVERDUE</p><strong id="overdueCount">0</strong><span>actions needing attention</span></article>
-  <article class="owner-card"><p class="eyebrow">RESOLVED</p><strong id="resolvedWeek">0</strong><span>issues closed this week</span></article>
- </div>
- <div class="owner-section"><p class="eyebrow">PLAN VS ACTUAL</p><h2>Construction milestones</h2><div id="milestones" class="stack"></div></div>
- <div class="owner-section"><p class="eyebrow">ACCOUNTABILITY</p><h2>Tasks and commitments</h2><div id="tasks" class="stack"></div></div>
- <div class="owner-two-col">
-  <div class="owner-section"><p class="eyebrow">MATERIAL TRACKER</p><h2>Materials recorded</h2><div id="materialSummary" class="stack"></div></div>
-  <div class="owner-section"><p class="eyebrow">WORKFORCE</p><h2>Labour records</h2><div id="labourSummary" class="stack"></div></div>
- </div>
+<p id="roleHint" class="role-hint" aria-live="polite">Field view: record a site update, confirm extracted details and save.</p>
+<section id="ownerOverview" class="owner-overview" hidden>
+ <div class="section-head"><div><p class="eyebrow">OWNER BRIEFING</p><h2>Project at a glance</h2></div><small>Based on saved records</small></div>
+ <div id="ownerMetrics" class="stats owner-stats"></div>
+ <h3>Needs attention</h3><div id="ownerAlerts" class="owner-alerts"></div>
 </section>
-<section class="voice-card"><p class="eyebrow">FIELD UPDATE</p><h2>Tell KaamLog what happened</h2><p>One natural update can include multiple activities, areas, quantities and blockers. Review every extracted detail before saving.</p>
+<section class="progress"><div><span>Project progress (demo estimate)</span><strong id="progress">—</strong></div><div class="bar"><i id="progressBar"></i></div></section>
+<section id="voiceCard" class="voice-card"><p class="eyebrow">FIELD UPDATE</p><h2>Tell KaamLog what happened</h2><p>One natural update can include multiple activities, areas, quantities and blockers. Review every extracted detail before saving.</p>
 <div class="capture-actions"><button id="mic" class="mic" aria-label="Start recording">●</button><button id="stop" class="secondary" hidden>Stop recording</button><button id="retry" class="secondary" hidden>Try again</button><button id="replay" class="secondary" hidden>Replay recording</button></div>
-<p id="voiceState" class="muted" aria-live="polite">Tap the microphone or type a site update.</p><p id="audioState" class="muted" aria-live="polite">Audio backup: ready when you record.</p><button id="typeToggle" class="text-link" type="button">Type update instead</button>
+<p id="voiceState" class="muted" aria-live="polite">Tap the microphone or type a site update.</p><button id="typeToggle" class="text-link" type="button">Type update instead</button>
 <textarea id="transcript" hidden rows="4" placeholder="Example: First floor slab casting is complete. Twenty bags of cement were used. Bathroom 2 plumbing is blocked because CPVC pipes have not arrived."></textarea>
 <div class="attachment-row"><label class="file-label">Add site photos<input id="photos" type="file" accept="image/*" multiple></label><span id="photoState" class="muted">Optional site photos</span></div><div id="photoPreview" class="photo-preview"></div>
 <div class="actions"><button id="analyse" class="primary" disabled>Structure update →</button></div></section>
 <section id="review" class="review" hidden><div class="section-head"><div><p class="eyebrow">CHECK BEFORE SAVE</p><h2>Review the site record</h2></div><button id="cancelReview" class="text-link" type="button">Discard</button></div>
 <label>Original transcript<textarea id="reviewTranscript" rows="3"></textarea></label><div id="uncertain" class="uncertain" hidden></div>
 <h3>Work activities</h3><p class="muted">Edit each activity, area and status. Unmentioned values remain blank or uncertain.</p><div id="reviewItems"></div><button id="addWorkItem" type="button" class="secondary">+ Add work activity</button>
-<div class="review-section"><h3>Materials</h3><div id="materialReview"></div></div><div class="review-section"><h3>Labour on site</h3><p class="muted">Only headcounts actually mentioned are recorded.</p><div id="labourReview"></div></div><div class="review-section"><h3>Blockers and follow-ups</h3><div id="issueReview"></div></div><div class="review-section"><h3>Suggested tasks</h3><div id="taskReview"></div></div><div id="matchReview" class="match-box" hidden></div>
+<div class="review-section"><h3>Materials</h3><div id="materialReview"></div></div><div class="review-section"><h3>Blockers and follow-ups</h3><div id="issueReview"></div></div><div id="matchReview" class="match-box" hidden></div>
 <button id="save" class="primary wide">Confirm and save site update</button></section>
 <p id="savedBanner" class="saved-banner" hidden></p>
-<section class="ask" id="askPanel"><p class="eyebrow">PROJECT MEMORY</p><h2>Ask KaamLog</h2><div class="ask-row"><input id="question" placeholder="What is still pending in Bathroom 2?"><button id="askMic" class="secondary" aria-label="Ask by voice">Mic</button><button id="askButton">Ask</button></div><p id="askVoiceState" class="muted" aria-live="polite"></p><p id="answer" hidden></p><div id="sources" class="source-list"></div></section>
+<section class="ask"><p class="eyebrow">PROJECT MEMORY</p><h2>Ask KaamLog</h2><div class="ask-row"><input id="question" placeholder="What is still pending in Bathroom 2?"><button id="askMic" class="secondary" aria-label="Ask by voice">Mic</button><button id="askButton">Ask</button></div><p id="askVoiceState" class="muted" aria-live="polite"></p><p id="answer" hidden></p><small id="sources"></small></section>
 <section><div class="section-head"><div><p class="eyebrow">PROJECT SNAPSHOT</p><h2>Site activity</h2></div></div><div class="stats" id="stats"></div></section>
 <section><p class="eyebrow">ACCOUNTABILITY</p><h2>Follow-ups</h2><div id="issues" class="stack"></div></section>
 <section><p class="eyebrow">PROJECT JOURNAL</p><h2>Recent updates</h2><div id="updates" class="stack"></div></section>
 </main>
-<dialog id="issueDialog"><form method="dialog"><button class="dialog-close" value="cancel">×</button><p class="eyebrow">FOLLOW-UP</p><h2 id="dialogTitle"></h2><p id="dialogMeta" class="muted"></p><label>Status<select id="dialogStatus"><option>Open</option><option>In progress</option><option>Resolved</option></select></label><label>Owner<input id="dialogOwner"></label><label>Priority<select id="dialogPriority"><option>Low</option><option>Medium</option><option>High</option></select></label><label>Due date<input id="dialogDue" type="date"></label><label>Resolution note<textarea id="dialogResolution"></textarea></label><button id="updateIssue" type="button" class="primary wide">Save follow-up</button><hr><strong>Comments</strong><div id="comments"></div><label>Add a comment<textarea id="commentBody"></textarea></label><button id="addComment" type="button" class="secondary">Add comment</button></form></dialog>
+<dialog id="issueDialog"><form method="dialog"><button class="dialog-close" value="cancel">×</button><p class="eyebrow">FOLLOW-UP</p><h2 id="dialogTitle"></h2><p id="dialogMeta" class="muted"></p><label>Status<select id="dialogStatus"><option>Open</option><option>In progress</option><option>Resolved</option></select></label><label>Owner<input id="dialogOwner"></label><label>Priority<select id="dialogPriority"><option>Low</option><option>Medium</option><option>High</option></select></label><label>Due date<input id="dialogDue" type="date"></label><label>Resolution note<textarea id="dialogResolution"></textarea></label><button id="updateIssue" type="button" class="primary wide">Save follow-up</button><hr><strong>Activity history and comments</strong><div id="comments" class="timeline"></div><label>Add a comment<textarea id="commentBody"></textarea></label><button id="addComment" type="button" class="secondary">Add comment</button></form></dialog>
 <div id="toast" role="status" aria-live="polite"></div><script src="/app.js" defer></script>
 </body></html>

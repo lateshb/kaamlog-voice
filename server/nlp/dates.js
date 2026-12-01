@@ -1,22 +1,39 @@
-function pad(value){return String(value).padStart(2,'0')}
-function localIso(date){return date.getFullYear()+'-'+pad(date.getMonth()+1)+'-'+pad(date.getDate())}
-function addDays(base,days){const copy=new Date(base);copy.setDate(copy.getDate()+days);return copy}
-function extractDue(text,base=new Date()){
- const lower=String(text||'').toLowerCase();
- if(/\btomorrow\b/.test(lower)||(/\bkal\b/.test(lower)&&/(will|coming|aayega|aayegi|aayenge|tak|visit|mangwa|karna hai|due)/.test(lower)))return{date:localIso(addDays(base,1)),raw:/tomorrow/.test(lower)?'tomorrow':'kal'};
- if(/\byesterday\b/.test(lower))return{date:localIso(addDays(base,-1)),raw:'yesterday',historical:true};
- if(/\bkal\b/.test(lower)&&/(aaya|aaye|aayi|tha|thi|the|ho gaya|completed|arrived)/.test(lower))return{date:localIso(addDays(base,-1)),raw:'kal',historical:true};
- if(/\bkal\b/.test(lower))return{date:'',raw:'kal',ambiguous:true};
- if(/\b(parso|day after tomorrow)\b/.test(lower))return{date:localIso(addDays(base,2)),raw:'parso'};
- const days=lower.match(/\b(\d+)\s*(din|days?)\s*(mein|me|in|tak)\b/);
- if(days)return{date:localIso(addDays(base,Number(days[1]))),raw:days[0]};
- if(/\bnext week\b|\bagle hafte\b/.test(lower))return{date:localIso(addDays(base,7)),raw:'next week'};
- if(/\btoday\b|\baaj\b/.test(lower))return{date:localIso(base),raw:'today'};
- const numeric=lower.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
- if(numeric){const year=numeric[3]?Number(numeric[3].length===2?'20'+numeric[3]:numeric[3]):base.getFullYear();const candidate=new Date(year,Number(numeric[2])-1,Number(numeric[1]));if(!Number.isNaN(candidate.getTime()))return{date:localIso(candidate),raw:numeric[0]}}
- const weekdays={sunday:0,monday:1,tuesday:2,wednesday:3,thursday:4,friday:5,saturday:6};
- const named=lower.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
- if(named){const target=weekdays[named[1]],date=new Date(base);date.setDate(date.getDate()+((target-date.getDay()+7)%7||7));return{date:localIso(date),raw:named[1]}}
- return null;
+function indiaParts(date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit'
+  }).formatToParts(date);
+  return Object.fromEntries(parts.map(part => [part.type, part.value]));
 }
-module.exports={extractDue};
+function addDays(base, days) {
+  const p = indiaParts(base);
+  return new Date(Date.UTC(Number(p.year), Number(p.month)-1, Number(p.day)+days));
+}
+function iso(date) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`;
+}
+function extractDue(text, base = new Date()) {
+  const lower = String(text).toLowerCase();
+  // Hindi "kal" and "parso" can refer to either side of today. Never guess.
+  if (/\bkal\b|कल|\bparso\b|परसों/.test(lower)) {
+    return {date:'', raw:lower.match(/\bkal\b|कल|\bparso\b|परसों/)[0], ambiguous:true,
+      question:'“kal/parso” can mean a past or future day. Confirm the exact follow-up date.'};
+  }
+  if (/\byesterday\b/.test(lower)) {
+    return {date:'', raw:'yesterday', ambiguous:true,
+      question:'The spoken date is in the past. Confirm the intended follow-up date.'};
+  }
+  if (/\bday after tomorrow\b/.test(lower)) return {date:iso(addDays(base,2)),raw:'day after tomorrow'};
+  if (/\btomorrow\b/.test(lower)) return {date:iso(addDays(base,1)),raw:'tomorrow'};
+  const days = lower.match(/(\d+)\s*(din|days?)\s*(mein|me|in|tak)?/);
+  if (days) return {date:iso(addDays(base,Number(days[1]))),raw:days[0]};
+  const name = lower.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
+  if (name) {
+    const p = indiaParts(base);
+    const today = new Date(Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day)));
+    const target = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].indexOf(name[1]);
+    const delta = (target-today.getUTCDay()+7)%7 || 7;
+    return {date:iso(addDays(base,delta)),raw:name[1]};
+  }
+  return null;
+}
+module.exports = {extractDue};
