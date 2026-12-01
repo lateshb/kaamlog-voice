@@ -104,7 +104,7 @@ test('voice report saves every activity, material, and follow-up to SQLite; issu
   assert.match(answer.answer,/CPVC pipes|plumbing/i);
   const resolved=await fetch(base+'/api/issues/'+saved.issue.id,{
     method:'PATCH',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({status:'Resolved',owner:'Ramesh',priority:'High',due_date:'2026-12-03',resolution_note:'Pipes arrived; plumbing resumed.'})
+    body:JSON.stringify({status:'Resolved',owner:'Ramesh',priority:'Low',due_date:'2026-12-03',resolution_note:'Pipes arrived; plumbing resumed.'})
   });
   assert.equal(resolved.status,200);
   const afterResolve=await fetch(base+'/api/dashboard?project=1').then(r=>r.json());
