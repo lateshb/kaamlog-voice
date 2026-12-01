@@ -76,7 +76,7 @@ function seed(){
     [2,'Priya','supervisor','',['priya','priya ji']],
     [2,'Rahul','plumber','',['rahul','rahul bhai']],
     [2,'Mehta Family','owner','',['mehta','mehta family']]
-   ].forEach(person=>addPerson.run(...person));
+   ].forEach(person=>addPerson.run(person[0],person[1],person[2],person[3],JSON.stringify(person[4])));
    const areaId=(pid,name)=>db.prepare('SELECT id FROM areas WHERE project_id=? AND name=?').get(pid,name)?.id||null;
    const addUpdate=db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at,transcript_lang,input_mode,reporter_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
    const addItem=db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
@@ -432,7 +432,7 @@ const server = http.createServer(async (req,res) => {
         if(next.status!==current.status)events.push({type:next.status==='Resolved'?'resolved':current.status==='Resolved'?'reopened':'status_changed',from:current.status,to:next.status,body:normal(input.resolution_note)});
         if(next.owner!==current.owner)events.push({type:'assigned',from:current.owner,to:next.owner,body:'Assignee updated'});
         if(next.priority!==current.priority)events.push({type:'priority_changed',from:current.priority,to:next.priority,body:'Priority updated'});
-        if(next.due_date!==current.due_date)events.push({type:'due_changed',from:current.due_date,to:next.due_date,body:'Follow-up date updated'});
+        if(next.due_date!==current.due_date)events.push({type:'due_date_changed',from:current.due_date,to:next.due_date,body:'Follow-up date updated'});
         const log=db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)');
         events.forEach(event=>log.run(id,event.type,event.from||'',event.to||'',event.body||'',now()));
         db.exec('COMMIT');
