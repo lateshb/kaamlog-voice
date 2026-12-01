@@ -37,6 +37,7 @@ ensureColumn('updates', 'transcript_lang', 'TEXT');
 ensureColumn('updates', 'input_mode', 'TEXT');
 ensureColumn('updates', 'reporter_name', 'TEXT');
 ensureColumn('updates', 'client_id', 'TEXT');
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_updates_project_client_id ON updates(project_id, client_id) WHERE client_id IS NOT NULL AND client_id <> ''");
 
 function seed() {
   const addProject = db.prepare('INSERT INTO projects (id,name,location,progress,areas) VALUES (?,?,?,?,?)');
@@ -62,6 +63,28 @@ function seed() {
   }
   if (!db.prepare('SELECT id FROM issues WHERE project_id=2').get()) addIssue.run(2, 'Kitchen delivery date needs confirmation.', 'Kitchen', 'In progress', 'Priya', 'Low', '2026-12-01', '2026-11-30T08:20:00.000Z', '');
   if (!db.prepare('SELECT id FROM comments WHERE issue_id=2').get() && db.prepare('SELECT id FROM issues WHERE id=2').get()) db.prepare('INSERT INTO comments (issue_id,body,created_at) VALUES (?,?,?)').run(2, 'Please confirm the electrician visit time.', '2026-11-30T10:00:00.000Z');
+
+  // The seeded three-day story is also represented in the issue activity history.
+  const firstIssue = db.prepare('SELECT * FROM issues WHERE id=1 AND project_id=1').get();
+  if (firstIssue && !db.prepare('SELECT id FROM issue_events WHERE issue_id=1').get()) {
+    const reported = db.prepare("SELECT id FROM updates WHERE project_id=1 AND transcript LIKE 'Bathroom 2 plumbing pending%' ORDER BY id LIMIT 1").get();
+    const resolved = db.prepare("SELECT id FROM updates WHERE project_id=1 AND transcript LIKE 'Pipes arrived and bathroom 2 plumbing%' ORDER BY id LIMIT 1").get();
+    db.prepare('UPDATE issues SET source_update_id=?, resolved_at=?, resolved_by_update_id=? WHERE id=?')
+      .run(reported?.id || null, '2026-11-30T09:45:00.000Z', resolved?.id || null, 1);
+    const addEvent = db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,update_id,created_at) VALUES (?,?,?,?,?,?,?)');
+    addEvent.run(1,'created','','Open','Reported: CPVC pipes had not arrived; Bathroom 2 plumbing was blocked.',reported?.id||null,'2026-11-29T11:15:00.000Z');
+    addEvent.run(1,'assigned','','Ramesh','Assigned to Ramesh for supplier follow-up.',null,'2026-11-29T11:30:00.000Z');
+    addEvent.run(1,'due_date_changed','','2026-11-30','Follow-up scheduled for 30 Nov 2026.',null,'2026-11-29T11:35:00.000Z');
+    addEvent.run(1,'follow_up','','','Supplier confirmed the CPVC pipes were dispatched.',null,'2026-11-30T08:45:00.000Z');
+    addEvent.run(1,'resolved','Open','Resolved','Pipes delivered; Bathroom 2 plumbing completed.',resolved?.id||null,'2026-11-30T09:45:00.000Z');
+  }
+  const secondIssue = db.prepare('SELECT * FROM issues WHERE id=2 AND project_id=1').get();
+  if (secondIssue && !db.prepare('SELECT id FROM issue_events WHERE issue_id=2').get()) {
+    const addEvent = db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)');
+    addEvent.run(2,'created','','Open','Electrical conduit inspection needs confirmation.','2026-11-30T09:00:00.000Z');
+    addEvent.run(2,'assigned','','Sanjay','Assigned to Sanjay.','2026-11-30T09:05:00.000Z');
+    addEvent.run(2,'due_date_changed','','2026-12-02','Follow-up scheduled for 2 Dec 2026.','2026-11-30T09:10:00.000Z');
+  }
 }
 seed();
 
@@ -74,6 +97,18 @@ const parseBody = req => new Promise((resolve, reject) => {
 const parseJSON = value => { try { return JSON.parse(value || '[]'); } catch { return []; } };
 const normal = value => String(value || '').trim();
 const now = () => new Date().toISOString();
+function indiaDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+function indiaWeekStart(date = new Date()) {
+  const [year, month, day] = indiaDate(date).split('-').map(Number);
+  const monday = new Date(Date.UTC(year, month - 1, day));
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  const key = `${monday.getUTCFullYear()}-${String(monday.getUTCMonth()+1).padStart(2,'0')}-${String(monday.getUTCDate()).padStart(2,'0')}`;
+  return new Date(`${key}T00:00:00+05:30`).toISOString();
+}
 
 function projectId(value) {
   const id = Number(value || 1);
@@ -109,7 +144,13 @@ function legacyExtract(text, project) {
 }
 
 function getIssue(issue) {
-  return {...issue, comments: db.prepare('SELECT * FROM comments WHERE issue_id=? ORDER BY created_at DESC').all(issue.id)};
+  const comments = db.prepare('SELECT * FROM comments WHERE issue_id=? ORDER BY created_at DESC,id DESC').all(issue.id);
+  const events = db.prepare('SELECT * FROM issue_events WHERE issue_id=? ORDER BY created_at DESC,id DESC').all(issue.id);
+  const timeline = [
+    ...events.map(event => ({...event, entry_type:'event'})),
+    ...comments.map(comment => ({...comment, type:'comment', entry_type:'comment'}))
+  ].sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)) || Number(b.id)-Number(a.id));
+  return {...issue, comments, events, timeline};
 }
 
 function dashboard(requestedProject) {
@@ -149,14 +190,22 @@ const server = http.createServer(async (req,res) => {
       const items = Array.isArray(input.items) ? input.items.slice(0,30) : [];
       const materials = Array.isArray(input.materials) ? input.materials.slice(0,50) : [];
       const issueDrafts = Array.isArray(input.issues) ? input.issues.slice(0,20) : (normal(input.issue?.description) ? [input.issue] : []);
+      const clientId = normal(input.client_id);
       if (issueDrafts.some(item => !normal(item.description))) return json(res,400,{error:'Every follow-up needs a description.'});
       if (Number(input.resolve_issue_id) && !normal(input.resolution_note)) return json(res,400,{error:'Add a resolution note before resolving an issue.'});
       const attachments = Array.isArray(input.attachments) ? input.attachments.filter(item => String(item).startsWith('data:image/')).slice(0,3) : [];
       let saved;
       db.exec('BEGIN IMMEDIATE');
       try {
-        const result = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at) VALUES (?,?,?,?,?,?,?,?)')
-          .run(selectedProject,transcript,normal(input.work),normal(input.area),input.status || 'In progress',JSON.stringify(materials),JSON.stringify(attachments),now());
+        if (clientId) {
+          const existing = db.prepare('SELECT id FROM updates WHERE project_id=? AND client_id=?').get(selectedProject, clientId);
+          if (existing) {
+            db.exec('COMMIT');
+            return json(res,200,{id:Number(existing.id),duplicate:true});
+          }
+        }
+        const result = db.prepare('INSERT INTO updates (project_id,transcript,work,area,status,materials,attachments,created_at,client_id) VALUES (?,?,?,?,?,?,?,?,?)')
+          .run(selectedProject,transcript,normal(input.work),normal(input.area),input.status || 'In progress',JSON.stringify(materials),JSON.stringify(attachments),now(),clientId || null);
         const updateId = Number(result.lastInsertRowid);
         const draftItems = items.length ? items : [{activity:normal(input.work)||'Site note',trade:'other',area_id:null,area_text:normal(input.area),status:String(input.status||'In progress').toLowerCase().replace(' ','_'),note:transcript,confidence:{}}];
         const insertItem = db.prepare('INSERT INTO update_items (update_id,activity,trade,area_id,area_text,status,note,confidence) VALUES (?,?,?,?,?,?,?,?)');
@@ -210,7 +259,21 @@ const server = http.createServer(async (req,res) => {
         db.prepare('UPDATE issues SET status=?, owner=?, priority=?, due_date=?, resolution_note=?, resolved_at=?, resolved_by_update_id=? WHERE id=?')
           .run(nextStatus,input.owner??current.owner,input.priority||current.priority,input.due_date??current.due_date,input.resolution_note??current.resolution_note,resolvedAt,resolvedBy,id);
         if (nextStatus !== current.status) db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
-          .run(id,nextStatus==='Resolved'?'resolved':'status_changed',current.status,nextStatus,normal(input.resolution_note),now());
+          .run(id,nextStatus==='Resolved'?'resolved':'status_changed',current.status,nextStatus,normal(input.resolution_note) || `Status changed from ${current.status} to ${nextStatus}.`,now());
+        const trackedChanges = [
+          ['owner','assigned','Owner'],
+          ['priority','priority_changed','Priority'],
+          ['due_date','due_date_changed','Follow-up date'],
+          ['resolution_note','resolution_note_added','Resolution note']
+        ];
+        for (const [field,type,label] of trackedChanges) {
+          const before = normal(current[field]);
+          const after = normal(input[field] ?? current[field]);
+          if (before !== after && after) {
+            db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
+              .run(id,type,before,after,`${label}: ${before || 'Not set'} → ${after}.`,now());
+          }
+        }
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
       return json(res,200,{ok:true});
@@ -226,14 +289,23 @@ const server = http.createServer(async (req,res) => {
       const areaMatch=data.areas.find(area=>question.includes(String(area.name||'').toLowerCase()));
       const inArea=record=>!areaMatch||record.area===areaMatch.name||(record.items||[]).some(item=>item.area_text===areaMatch.name);
       const scopedUpdates=data.updates.filter(inArea);
+      const asksThisWeek=/this week|this week's|iss hafte|is hafte|iss saptah/.test(question);
+      const asksToday=/\btoday\b|\baaj\b/.test(question);
+      const start = asksToday ? new Date(`${indiaDate()}T00:00:00+05:30`).toISOString() : asksThisWeek ? indiaWeekStart() : '';
+      const periodUpdates = start ? scopedUpdates.filter(update => String(update.created_at) >= start) : scopedUpdates;
       let answer='Ask about pending work, completed work, materials, or a named area. Answers are based only on saved site records.';
       let sources=scopedUpdates.slice(0,3);
-      if(/pending|open|issue|resolve|baaki|bacha|atka|ruk|dikkat|problem|not done|what remains/.test(question)) {
+      if(/overdue|past due|missed deadline|late follow.?ups/.test(question)) {
+        const today = indiaDate();
+        const overdue = data.issues.filter(item => item.status!=='Resolved' && item.due_date && item.due_date < today && (!areaMatch || String(item.area||'').toLowerCase()===areaMatch.name.toLowerCase()));
+        answer = overdue.length ? `${overdue.length} overdue follow-up(s): ${overdue.map(item => `${item.description} (owner: ${item.owner||'not assigned'}; due: ${item.due_date})`).join('; ')}.` : 'No overdue follow-ups are recorded.';
+        sources = scopedUpdates.filter(update => overdue.some(issue => issue.source_update_id === update.id)).slice(0,3);
+      } else if(/pending|open|issue|resolve|baaki|bacha|atka|ruk|dikkat|problem|not done|what remains/.test(question)) {
         const open=data.issues.filter(item=>item.status!=='Resolved'&&(!areaMatch||String(item.area||'').toLowerCase()===areaMatch.name.toLowerCase()));
         answer=open.length?`${open.length} unresolved item${open.length>1?'s':''}: ${open.map(item=>`${item.description} (${item.area||'area not stated'})`).join('; ')}`:'No unresolved issues are recorded'+(areaMatch?' for '+areaMatch.name:'')+'.';
         sources=scopedUpdates.filter(update=>open.some(issue=>issue.source_update_id===update.id)||update.status==='Pending').slice(0,3);
       } else if(/complete|completed|done|finished|ho gaya|pura|poora|khatam/.test(question)) {
-        const done=scopedUpdates.filter(update=>update.status==='Completed'||(update.items||[]).some(item=>item.status==='completed'));
+        const done=periodUpdates.filter(update=>update.status==='Completed'||(update.items||[]).some(item=>item.status==='completed'));
         const work=done.flatMap(update=>(update.items||[]).filter(item=>item.status==='completed').map(item=>item.activity)).filter(Boolean);
         answer=done.length?`Completed work: ${[...new Set(work.length?work:done.map(item=>item.work))].join('; ')}.`:'No completed work is recorded'+(areaMatch?' for '+areaMatch.name:'')+'.';
         sources=done.slice(0,3);
@@ -246,7 +318,7 @@ const server = http.createServer(async (req,res) => {
         answer=records.length?'Recorded material entries: '+records.map(item=>`${item.quantity||'Quantity not stated'} ${item.unit||''} ${item.material_label} (${item.direction})`).join('; ')+'.':'No material transactions are recorded'+(areaMatch?' for '+areaMatch.name:'')+'.';
         sources=[...new Map(records.map(item=>[item.update.id,item.update])).values()].slice(0,3);
       } else {
-        const recent=scopedUpdates.slice(0,5);
+        const recent=periodUpdates.slice(0,5);
         answer=recent.length?'Recent recorded work: '+recent.map(update=>`${update.work||'Site update'} — ${update.status||'Recorded'}${update.area?' ('+update.area+')':''}`).join('; ')+'.':'No saved updates'+(areaMatch?' for '+areaMatch.name:'')+'.';
         sources=recent.slice(0,3);
       }
