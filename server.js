@@ -221,8 +221,18 @@ const server = http.createServer(async (req,res) => {
             const issueId = Number(created.lastInsertRowid);
             db.prepare('UPDATE issues SET source_update_id=?,trade=?,blocker_type=?,owner_person_id=? WHERE id=?')
               .run(updateId,normal(item.trade),normal(item.blocker_type||'other'),item.owner_person_id||null,issueId);
+            const createdAt=now();
             db.prepare('INSERT INTO issue_events (issue_id,type,body,update_id,created_at) VALUES (?,?,?,?,?)')
-              .run(issueId,'created',normal(item.description),updateId,now());
+              .run(issueId,'created',`Follow-up created: ${normal(item.description)}`,updateId,createdAt);
+            const assignedOwner=normal(item.owner||item.owner_suggestion);
+            if(assignedOwner)db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
+              .run(issueId,'assigned','',assignedOwner,`Assigned to ${assignedOwner}.`,createdAt);
+            const initialPriority=normal(item.priority||'Medium');
+            if(initialPriority!=='Medium')db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
+              .run(issueId,'priority_changed','',initialPriority,`Priority set to ${initialPriority}.`,createdAt);
+            const initialDueDate=normal(item.due_date);
+            if(initialDueDate)db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
+              .run(issueId,'due_date_changed','',initialDueDate,`Follow-up date set to ${initialDueDate}.`,createdAt);
             createdIssues.push({id:issueId,created:true});
           }
           issue = createdIssues[0];
@@ -269,9 +279,9 @@ const server = http.createServer(async (req,res) => {
         for (const [field,type,label] of trackedChanges) {
           const before = normal(current[field]);
           const after = normal(input[field] ?? current[field]);
-          if (before !== after && after) {
+          if (before !== after) {
             db.prepare('INSERT INTO issue_events (issue_id,type,from_value,to_value,body,created_at) VALUES (?,?,?,?,?,?)')
-              .run(id,type,before,after,`${label}: ${before || 'Not set'} → ${after}.`,now());
+              .run(id,type,before,after,`${label}: ${before || 'Not set'} → ${after || 'Not set'}.`,now());
           }
         }
         db.exec('COMMIT');
