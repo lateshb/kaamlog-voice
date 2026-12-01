@@ -19,3 +19,16 @@ test('recognizes a broken lift as a blocker and electrician visit as a dated fol
  assert.ok(r.issues.some(issue=>issue.blocker_type==='equipment'));
  assert.ok(r.issues.some(issue=>issue.blocker_type==='service'&&issue.due_date==='2026-12-01'));
 });
+
+test('does not guess whether Hindi kal or parso means past or future',()=>{
+ const kal=extract('Bathroom 2 plumbing pending. Electrician kal aayega.',{areas,now:new Date('2026-11-30T12:00:00.000Z')});
+ assert.equal(kal.issues[0].due_date,'');
+ assert.ok(kal.uncertain.some(item=>item.field==='due_date'&&/past or future/.test(item.question)));
+ const parso=extract('Bathroom 2 plumbing pending. Electrician parso aayega.',{areas,now:new Date('2026-11-30T12:00:00.000Z')});
+ assert.equal(parso.issues[0].due_date,'');
+ assert.ok(parso.uncertain.some(item=>item.field==='due_date'));
+});
+test('uses India calendar dates for unambiguous spoken follow-up dates',()=>{
+ const r=extract('Bathroom 2 plumbing pending. Electrician will come tomorrow.',{areas,now:new Date('2026-11-30T20:00:00.000Z')});
+ assert.equal(r.issues[0].due_date,'2026-12-02');
+});
