@@ -2,12 +2,12 @@ const words={ek:1,one:1,do:2,two:2,teen:3,three:3,chaar:4,four:4,paanch:5,five:5
 function numberFrom(raw){const value=String(raw||'').trim().toLowerCase().replace(/\s+/g,' ');if(/^\d+(?:\.\d+)?$/.test(value))return value;if(words[value]!==undefined)return String(words[value]);const pair=value.match(/^([\p{L}]+)\s+(sau|सौ)$/u);if(pair&&words[pair[1]]!==undefined)return String(words[pair[1]]*100);return''}
 function findQuantityAround(text,index){
  const before=String(text||'').slice(Math.max(0,index-60),index).trim();
- const match=before.match(/(?:^|\\s)([\\p{L}\\d.]+(?:\\s+(?:sau|सौ))?)(?:\\s+(?:bags?|bori|kg|kilo|tons?|brass|nos|pieces?|pcs|litres?|ltr|boxes?|of))?\\s*$/iu);
+ const match=before.match(/(?:^|\s)([\p{L}\d.]+(?:\s+(?:sau|सौ))?)(?:\s+(?:bags?|bori|kg|kilo|tons?|brass|nos|pieces?|pcs|litres?|ltr|boxes?|of))?\s*$/iu);
  return match?numberFrom(match[1]):'';
 }
 function findQuantityAfter(text){
  const after=String(text||'').trim();
- const match=after.match(/^([\\p{L}\\d.]+(?:\\s+(?:sau|सौ))?)/u);
+ const match=after.match(/^([\p{L}\d.]+(?:\s+(?:sau|सौ))?)/u);
  return match?numberFrom(match[1]):'';
 }
 module.exports={numberFrom,findQuantityAround,findQuantityAfter};
