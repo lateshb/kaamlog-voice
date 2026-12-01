@@ -112,7 +112,7 @@ test('voice report saves every activity, material, and follow-up to SQLite; issu
   assert.equal(resolvedIssue.status,'Resolved');
   assert.ok(resolvedIssue.events.some(event=>event.type==='resolved'));
   assert.ok(resolvedIssue.events.some(event=>event.type==='assigned'));
-  assert.ok(resolvedIssue.events.some(event=>event.type==='priority_changed'));
+  assert.ok(resolvedIssue.events.some(event=>event.type==='priority_changed'&&event.from_value==='High'&&event.to_value==='Low'));
   assert.ok(resolvedIssue.events.some(event=>event.type==='due_date_changed'));
 
   const weeklyUpdate=await fetch(base+'/api/updates',{
